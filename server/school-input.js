@@ -186,15 +186,3 @@ export function normalizeSchoolLogoData(value) {
 export function normalizeProfilePhotoData(value) {
   return normalizePngData(value, { maxLength: 22_000, maxBytes: 16_000, maxWidth: 128, maxHeight: 128 });
 }
-
-export function createSchoolSlug(name, id) {
-  const base = name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48) || "school";
-
-  return `${base}-${id.replaceAll("-", "").slice(0, 12)}`;
-}

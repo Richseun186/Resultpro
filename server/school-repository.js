@@ -1,6 +1,5 @@
 import { neon } from "@neondatabase/serverless";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { createSchoolSlug } from "./school-input.js";
 import {
   applyGradingSettingsToRows,
   calculatePointsPercentage,
@@ -37,12 +36,10 @@ async function getReadyDatabase() {
             email VARCHAR(254) NOT NULL UNIQUE,
             access_mode VARCHAR(20) NOT NULL
               CHECK (access_mode IN ('invite', 'school-code', 'public')),
-            slug VARCHAR(64) NOT NULL UNIQUE,
             logo_data TEXT
               CHECK (logo_data IS NULL OR
                 (length(logo_data) <= 88000 AND logo_data LIKE 'data:image/png;base64,%')),
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            archived_at TIMESTAMPTZ
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           )
         `,
         database.sql`
@@ -58,49 +55,13 @@ async function getReadyDatabase() {
               (length(logo_data) <= 88000 AND logo_data LIKE 'data:image/png;base64,%'))
         `,
         database.sql`
-          ALTER TABLE schools ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ
+          ALTER TABLE schools DROP COLUMN IF EXISTS slug
         `,
         database.sql`
-          CREATE TABLE IF NOT EXISTS school_billing_settings (
-            school_id UUID PRIMARY KEY REFERENCES schools(id) ON DELETE CASCADE,
-            billing_status VARCHAR(16) NOT NULL
-              CHECK (billing_status IN ('pending', 'exempt', 'paid')),
-            plan_id VARCHAR(24),
-            updated_by TEXT NOT NULL,
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            CONSTRAINT school_billing_settings_plan_check CHECK (
-              (billing_status = 'paid' AND plan_id IS NOT NULL
-                AND plan_id IN ('starter', 'growth', 'scale', 'custom'))
-              OR (billing_status <> 'paid' AND plan_id IS NULL)
-            )
-          )
+          ALTER TABLE schools DROP COLUMN IF EXISTS archived_at
         `,
         database.sql`
-          DO $$
-          BEGIN
-            IF EXISTS (
-              SELECT 1 FROM pg_constraint
-              WHERE conname = 'school_billing_settings_plan_check'
-                AND conrelid = 'school_billing_settings'::regclass
-                AND pg_get_constraintdef(oid) NOT LIKE '%custom%'
-            ) THEN
-              ALTER TABLE school_billing_settings
-                DROP CONSTRAINT school_billing_settings_plan_check;
-            END IF;
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_constraint
-              WHERE conname = 'school_billing_settings_plan_check'
-                AND conrelid = 'school_billing_settings'::regclass
-            ) THEN
-              ALTER TABLE school_billing_settings
-                ADD CONSTRAINT school_billing_settings_plan_check CHECK (
-                  (billing_status = 'paid' AND plan_id IS NOT NULL
-                    AND plan_id IN ('starter', 'growth', 'scale', 'custom'))
-                  OR (billing_status <> 'paid' AND plan_id IS NULL)
-                );
-            END IF;
-          END;
-          $$
+          DROP TABLE IF EXISTS school_billing_settings
         `,
         database.sql`
           CREATE TABLE IF NOT EXISTS school_grading_settings (
@@ -781,18 +742,16 @@ async function ensureSchoolEducationalLevels(sql, schoolId) {
   `));
 }
 
-export async function listSchools(userId) {
+export async function getSchool() {
   const sql = await getReadyDatabase();
-  return sql`
-    SELECT s.id, s.name, s.school_type AS "schoolType", s.country, s.email,
-           s.access_mode AS "accessMode", s.slug, s.created_at AS "createdAt",
-           m.role
-    FROM schools s
-    JOIN school_members m ON m.school_id = s.id
-    WHERE m.user_id = ${userId}
-      AND s.archived_at IS NULL
-    ORDER BY s.created_at DESC
+  const [school] = await sql`
+    SELECT id, name, school_type AS "schoolType", country, email,
+           access_mode AS "accessMode", created_at AS "createdAt"
+    FROM schools
+    ORDER BY created_at ASC, id ASC
+    LIMIT 1
   `;
+  return school ?? null;
 }
 
 export async function getSchoolLogo(schoolId) {
@@ -827,112 +786,9 @@ export async function removeSchoolLogo(schoolId) {
   return Boolean(school);
 }
 
-export async function getPlatformOverview({ page, pageSize, search }) {
-  const sql = await getReadyDatabase();
-  const [summary] = await sql`
-    SELECT
-      (SELECT COUNT(*)::int FROM schools) AS "schoolCount",
-      (SELECT COUNT(*)::int FROM school_classes) AS "classCount",
-      (SELECT COUNT(*)::int FROM school_students WHERE is_active) AS "activeStudentCount",
-      (SELECT COUNT(*)::int FROM school_members WHERE role = 'teacher') AS "teacherMembershipCount"
-  `;
-  const [directoryCount] = await sql`
-    SELECT COUNT(*)::int AS "totalCount"
-    FROM schools s
-    WHERE ${search} = ''
-       OR POSITION(LOWER(${search}) IN LOWER(CONCAT_WS(' ', s.name, s.school_type, s.country))) > 0
-  `;
-  const offset = (page - 1) * pageSize;
-  const schools = await sql`
-    WITH filtered_schools AS (
-      SELECT s.id, s.name, s.school_type, s.country, s.created_at, s.archived_at
-      FROM schools s
-      WHERE ${search} = ''
-         OR POSITION(LOWER(${search}) IN LOWER(CONCAT_WS(' ', s.name, s.school_type, s.country))) > 0
-      ORDER BY s.created_at DESC, s.id DESC
-      LIMIT ${pageSize}
-      OFFSET ${offset}
-    ),
-    member_counts AS (
-      SELECT sm.school_id,
-             COUNT(*) FILTER (WHERE sm.role = 'admin')::int AS "administratorCount",
-             COUNT(*) FILTER (WHERE sm.role = 'teacher')::int AS "teacherCount"
-      FROM school_members sm
-      INNER JOIN filtered_schools fs ON fs.id = sm.school_id
-      GROUP BY sm.school_id
-    ),
-    student_counts AS (
-      SELECT ss.school_id, COUNT(*) FILTER (WHERE ss.is_active)::int AS "studentCount"
-      FROM school_students ss
-      INNER JOIN filtered_schools fs ON fs.id = ss.school_id
-      GROUP BY ss.school_id
-    ),
-    class_counts AS (
-      SELECT sc.school_id, COUNT(*)::int AS "classCount"
-      FROM school_classes sc
-      INNER JOIN filtered_schools fs ON fs.id = sc.school_id
-      GROUP BY sc.school_id
-    )
-    SELECT s.id, s.name, s.school_type AS "schoolType", s.country,
-           s.created_at AS "createdAt",
-           COALESCE(m."administratorCount", 0) AS "administratorCount",
-           COALESCE(m."teacherCount", 0) AS "teacherCount",
-           COALESCE(st."studentCount", 0) AS "studentCount",
-           COALESCE(c."classCount", 0) AS "classCount",
-           COALESCE(bs.billing_status, 'pending') AS "billingStatus",
-           bs.plan_id AS "planId",
-           bs.updated_at AS "billingUpdatedAt",
-           s.archived_at AS "archivedAt"
-    FROM filtered_schools s
-    LEFT JOIN member_counts m ON m.school_id = s.id
-    LEFT JOIN student_counts st ON st.school_id = s.id
-    LEFT JOIN class_counts c ON c.school_id = s.id
-    LEFT JOIN school_billing_settings bs ON bs.school_id = s.id
-    ORDER BY s.created_at DESC, s.id DESC
-  `;
-  return {
-    summary,
-    schools,
-    directory: { page, pageSize, totalCount: directoryCount.totalCount },
-  };
-}
-
-export async function setPlatformSchoolBillingDecision(schoolId, decision, updatedBy) {
-  const sql = await getReadyDatabase();
-  const [saved] = await sql`
-    INSERT INTO school_billing_settings (school_id, billing_status, plan_id, updated_by)
-    SELECT s.id, ${decision.billingStatus}, ${decision.planId}, ${updatedBy}
-    FROM schools s
-    WHERE s.id = ${schoolId}
-    ON CONFLICT (school_id) DO UPDATE
-    SET billing_status = EXCLUDED.billing_status,
-        plan_id = EXCLUDED.plan_id,
-        updated_by = EXCLUDED.updated_by,
-        updated_at = NOW()
-    RETURNING billing_status AS "billingStatus", plan_id AS "planId",
-              updated_at AS "billingUpdatedAt"
-  `;
-  return saved ?? null;
-}
-
-export async function setPlatformSchoolArchived(schoolId, archived) {
-  const sql = await getReadyDatabase();
-  const [updated] = await sql`
-    UPDATE schools
-    SET archived_at = CASE
-      WHEN ${archived} THEN COALESCE(archived_at, NOW())
-      ELSE NULL
-    END
-    WHERE id = ${schoolId}
-    RETURNING id, archived_at AS "archivedAt"
-  `;
-  return updated ?? null;
-}
-
 export async function createSchool(school, userId) {
   const sql = await getReadyDatabase();
   const id = randomUUID();
-  const slug = createSchoolSlug(school.name, id);
   const selectedLevelCodes = new Set(school.levelCodes);
   const levelRows = curriculumLevels.map((level) => ({
     level_code: level.code,
@@ -941,39 +797,44 @@ export async function createSchool(school, userId) {
   }));
   const subjectRows = Object.entries(school.subjectsByGrade)
     .flatMap(([grade, subjects]) => subjects.map((subject_name) => ({ grade, subject_name })));
-  const [[created]] = await sql.transaction([
-    sql`
-      INSERT INTO schools (id, name, school_type, country, email, access_mode, slug)
-      VALUES (
-        ${id},
-        ${school.name},
-        ${school.schoolType},
-        ${school.country},
-        ${school.email},
-        ${school.accessMode},
-        ${slug}
-      )
+  const [created] = await sql`
+    WITH lock AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtext('aster_single_school'))),
+    new_school AS (
+      INSERT INTO schools (id, name, school_type, country, email, access_mode)
+      SELECT ${id}, ${school.name}, ${school.schoolType}, ${school.country},
+             ${school.email}, ${school.accessMode}
+      FROM lock
+      WHERE NOT EXISTS (SELECT 1 FROM schools)
       RETURNING id, name, school_type AS "schoolType", country, email,
-                access_mode AS "accessMode", slug, created_at AS "createdAt"
-    `,
-    sql`
-      INSERT INTO school_members (school_id, user_id, role, email)
-      VALUES (${id}, ${userId}, 'admin', ${school.email})
-    `,
-    sql`
+                access_mode AS "accessMode", created_at AS "createdAt"
+    ),
+    new_levels AS (
       INSERT INTO school_educational_levels (school_id, level_code, label, active)
-      SELECT ${id}, item.level_code, item.label, item.active
-      FROM jsonb_to_recordset(${JSON.stringify(levelRows)}::jsonb)
+      SELECT ns.id, item.level_code, item.label, item.active
+      FROM new_school ns
+      CROSS JOIN jsonb_to_recordset(${JSON.stringify(levelRows)}::jsonb)
         AS item(level_code TEXT, label TEXT, active BOOLEAN)
-    `,
-    sql`
+      RETURNING 1
+    ),
+    new_subjects AS (
       INSERT INTO school_subjects (school_id, grade, subject_name)
-      SELECT ${id}, item.grade, item.subject_name
-      FROM jsonb_to_recordset(${JSON.stringify(subjectRows)}::jsonb)
+      SELECT ns.id, item.grade, item.subject_name
+      FROM new_school ns
+      CROSS JOIN jsonb_to_recordset(${JSON.stringify(subjectRows)}::jsonb)
         AS item(grade TEXT, subject_name TEXT)
-    `,
-  ]);
-  return { ...created, role: "admin", portalUrl: `/school/${slug}` };
+      RETURNING 1
+    ),
+    new_admin AS (
+      INSERT INTO school_members (school_id, user_id, role, email)
+      SELECT ns.id, ${userId}, 'admin', ${school.email}
+      FROM new_school ns
+      RETURNING 1
+    )
+    SELECT id, name, school_type AS "schoolType", country, email,
+           access_mode AS "accessMode", created_at AS "createdAt"
+    FROM new_school
+  `;
+  return created ? { ...created, role: "admin" } : null;
 }
 
 export async function claimAccountWelcomeEmail(userId) {
@@ -1016,12 +877,10 @@ export async function finishAccountWelcomeEmail(userId, sent) {
 export async function getSchoolRole(schoolId, userId) {
   const sql = await getReadyDatabase();
   const [membership] = await sql`
-    SELECT m.role
-    FROM school_members m
-    JOIN schools s ON s.id = m.school_id
-    WHERE m.school_id = ${schoolId}
-      AND m.user_id = ${userId}
-      AND s.archived_at IS NULL
+    SELECT role
+    FROM school_members
+    WHERE school_id = ${schoolId}
+      AND user_id = ${userId}
   `;
   return membership?.role ?? null;
 }
@@ -3837,7 +3696,7 @@ export async function setSchoolStudentActive(schoolId, studentId, isActive) {
 export async function createInvitation({ schoolId, email, role, userId, studentId = null, teacherName = null }) {
   const sql = await getReadyDatabase();
   const [school] = await sql`
-    SELECT name AS "schoolName", slug AS "schoolSlug"
+    SELECT name AS "schoolName"
     FROM schools
     WHERE id = ${schoolId}
   `;
@@ -3985,7 +3844,7 @@ export async function listSchoolInvitations(schoolId) {
 export async function renewSchoolInvitation(schoolId, invitationId) {
   const sql = await getReadyDatabase();
   const [school] = await sql`
-    SELECT name AS "schoolName", slug AS "schoolSlug"
+    SELECT name AS "schoolName"
     FROM schools
     WHERE id = ${schoolId}
   `;
@@ -4052,7 +3911,7 @@ export async function acceptInvitation({ token, email, userId }) {
       SELECT i.id, i.school_id, i.role, i.email, i.student_id,
              i.teacher_name, i.teacher_code
       FROM school_invitations i
-      JOIN schools s ON s.id = i.school_id AND s.archived_at IS NULL
+      JOIN schools s ON s.id = i.school_id
       WHERE i.token_hash = ${tokenHash}
         AND i.email = ${email}
         AND i.accepted_at IS NULL

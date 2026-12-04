@@ -4,24 +4,12 @@ import {
   normalizeAcademicSessionInput,
   normalizeAcademicRolloverInput,
   normalizeAcademicTermDates,
-  createSchoolSlug,
   normalizeProfilePhotoData,
   normalizeSchoolLogoData,
   normalizeSchoolCurriculumInput,
   normalizeSignatureData,
   normalizeTeacherRegistrationInput,
 } from "./school-input.js";
-
-test("creates a school workspace slug with a unique ID suffix", () => {
-  assert.equal(
-    createSchoolSlug("Harborview Academy", "12345678-abcd-4abc-8def-1234567890ab"),
-    "harborview-academy-12345678abcd",
-  );
-  assert.equal(
-    createSchoolSlug("!!!", "12345678-abcd-4abc-8def-1234567890ab"),
-    "school-12345678abcd",
-  );
-});
 
 test("normalizes a teacher registration name and email", () => {
   assert.deepEqual(

@@ -32,9 +32,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .school-switcher-copy small, .user-copy small { color: #8c958e; font-size: 10px; }
 .chevron { width: 13px; height: 13px; fill: none; stroke: #8a938c; stroke-width: 1.6; }
 .school-switcher > .chevron { margin-left: auto; }
-.school-switcher-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.school-create-link { align-self: flex-start; margin: 7px 0 0 5px; padding: 3px 4px; border: 0; background: transparent; color: #63806a; font-size: 10px; font-weight: 600; cursor: pointer; }
-.school-create-link:hover { color: var(--green); }
 .nav-label { margin: 32px 0 11px 10px; color: #a1a8a2; font-size: 9px; font-weight: 700; letter-spacing: 1.1px; }
 .main-nav { display: grid; gap: 4px; }
 .nav-item { width: 100%; height: 39px; display: flex; align-items: center; gap: 12px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: #747d76; text-align: left; font-size: 12px; font-weight: 500; cursor: pointer; transition: background .18s, color .18s; }
@@ -295,41 +292,6 @@ select.text-input { color: #58645a; }
 .invitation-revoke-action:disabled { color: #a7afa8; }
 .dashboard-message { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 15px; color: #778178; font-size: 12px; }
 .dashboard-error { border-color: #e7c9c4; color: #9c4b42; }
-.platform-overview { display: grid; gap: 14px; }
-.platform-summary-panel { display: grid; gap: 14px; }
-.platform-summary-actions { display: flex; align-items: center; gap: 8px; }
-.platform-directory-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 2px; }
-.platform-directory-heading h3 { margin: 0; color: #4f5b52; font: 700 12px/1.4 var(--font-display); }
-.platform-directory-heading p { margin: 4px 0 0; color: #89938b; font-size: 10px; }
-.platform-school-search { display: flex; align-items: flex-end; gap: 7px; }
-.platform-school-search-field { display: grid; min-width: 220px; gap: 4px; color: #637065; font-size: 9px; font-weight: 600; }
-.platform-school-search-field .text-input { height: 33px; min-height: 33px; padding: 0 8px; font-size: 10px; }
-.platform-directory-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #778178; font-size: 10px; }
-.platform-directory-pagination > div { display: flex; gap: 7px; }
-.platform-directory-table { min-width: 1320px; }
-.platform-directory-table td > strong { color: #4f5b52; font-size: 10px; font-weight: 600; }
-.platform-student-pricing-band { display: block; margin-top: 3px; color: #66836a; font-size: 8px; }
-.platform-billing-controls { display: grid; min-width: 215px; gap: 7px; }
-.platform-billing-field { display: grid; gap: 4px; color: #637065; font-size: 9px; font-weight: 600; }
-.platform-billing-field .text-input { height: 33px; min-height: 33px; padding: 0 8px; font-size: 9px; }
-.platform-billing-feedback { color: #4b7653; font-size: 9px; line-height: 1.4; white-space: normal; }
-.platform-school-status-controls { display: grid; min-width: 130px; justify-items: start; gap: 7px; }
-.platform-school-status { padding: 4px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; }
-.platform-school-status.active { background: #e8f4e9; color: #47764e; }
-.platform-school-status.archived { background: #f5eddb; color: #816a36; }
-.platform-school-status-feedback { color: #4b7653; font-size: 9px; line-height: 1.4; white-space: normal; }
-.platform-pricing-panel { display: grid; gap: 12px; }
-.platform-billing-notice { padding: 10px 12px; border: 1px solid #e8dfc9; border-radius: 8px; background: #faf6ea; color: #7e6735; font-size: 10px; line-height: 1.5; }
-.platform-pricing-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.platform-plan-card { display: grid; gap: 9px; min-width: 0; padding: 15px; border: 1px solid #e6ebe4; border-radius: 10px; background: #fbfcfa; }
-.platform-plan-card-free { border-color: #b6d2b7; background: #f4faf2; }
-.platform-plan-name { color: #4b7653; font-size: 11px; font-weight: 700; }
-.platform-plan-price { color: #28372d; font: 800 20px/1.3 var(--font-display); }
-.platform-plan-price small { color: #828d84; font: 500 10px var(--font-body); }
-.platform-plan-cap { color: #69756c; font-size: 10px; }
-.platform-plan-annual { display: grid; gap: 3px; margin-top: 3px; padding-top: 9px; border-top: 1px solid #e6ebe4; color: #778178; font-size: 9px; }
-.platform-plan-annual strong { color: #4f5b52; font-size: 10px; }
-.platform-plan-annual small { color: #4b7653; font-size: 9px; font-weight: 700; }
 .curriculum-page > .term-banner, .curriculum-page > .stats-grid, .curriculum-page > .main-grid, .curriculum-page > .results-panel,
 .students-page > .term-banner, .students-page > .stats-grid, .students-page > .main-grid, .students-page > .results-panel,
 .teachers-page > .term-banner, .teachers-page > .stats-grid, .teachers-page > .main-grid, .teachers-page > .results-panel,
@@ -675,7 +637,6 @@ select.text-input { color: #58645a; }
   .main-content { margin-left: 0; }.topbar { height: 59px; padding: 0 22px; }.mobile-menu { display: grid; place-items: center; width: 30px; height: 30px; color: #58645a; }
   .breadcrumb { margin-right: auto; margin-left: 10px; }.page-content { padding: 29px 22px 20px; }
   .main-grid { grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); }
-  .platform-pricing-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
   .topbar { padding: 0 15px; }.topbar-actions { gap: 8px; }.role-control > span:first-child { display: none; }.role-select { gap: 5px; padding: 6px 7px; }.topbar-signout { padding: 6px 8px; }.role-menu { right: -80px; }
@@ -697,10 +658,6 @@ select.text-input { color: #58645a; }
   .student-report-details { padding: 10px 8px; }
   .student-report-details span { padding: 0 7px; }
   .student-report-details strong { font-size: 8px; }
-  .platform-pricing-grid { grid-template-columns: 1fr; }
-  .platform-directory-heading { align-items: stretch; flex-direction: column; }
-  .platform-school-search { flex-wrap: wrap; }
-  .platform-school-search-field { flex: 1; min-width: 180px; }
   .grading-band-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }.grading-band-remove { grid-column: 1 / -1; justify-self: start; }
 }
 @media (max-width: 390px) {
@@ -1085,27 +1042,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .live-dot { background: #78d394; box-shadow: 0 0 0 3px #1a3825; }
 h1, .panel-heading h2, .stat-number { color: #f0f7f1; }
 .panel-heading p { color: #b3c2b6; }
-.platform-directory-heading h3 { color: #e8f4e9; }
-.platform-directory-heading p { color: #a9b9ac; }
-.platform-school-status.active { background: #1c3323; color: #bdddc0; }
-.platform-school-status.archived { background: #3a301d; color: #e3cb8b; }
-.platform-school-status-feedback { color: #a2d6a5; }
-.platform-school-search-field { color: #d4e1d7; }
-.platform-directory-pagination { color: #b0c0b4; }
 .school-logo-current strong, .school-logo-upload-form label { color: #d4e1d7; }
 .school-logo-current small, .school-logo-upload-form label small, .school-logo-upload-form input[type="file"] { color: #a9b9ac; }
 .school-logo-current > img, .school-logo-placeholder, .school-logo-upload-preview { border-color: #36513b; background: #fff; color: #31583a; }
 .student-report-school-logo { border-color: #dce9dd; background: #fff; }
-.platform-student-pricing-band { color: #a2d6a5; }
-.platform-billing-field { color: #d4e1d7; }
-.platform-billing-feedback { color: #a2d6a5; }
-.platform-billing-notice { border-color: #514629; background: #2b2619; color: #e3cb8b; }
-.platform-plan-card { border-color: #293d30; background: #14231a; }
-.platform-plan-card-free { border-color: #44744a; background: linear-gradient(150deg, #172c1c, #14231a); }
-.platform-plan-name, .platform-plan-annual small { color: #a2d6a5; }
-.platform-plan-price, .platform-plan-annual strong { color: #e8f4e9; }
-.platform-plan-price small, .platform-plan-cap, .platform-plan-annual { color: #a9b9ac; }
-.platform-plan-annual { border-top-color: #304636; }
 .term-banner { border-color: #294632; background: linear-gradient(105deg, #14291b, #142219); box-shadow: var(--shadow-card); }
 .term-icon { background: #213e28; color: #a6dea3; }
 .term-copy strong { color: #e7f4e8; }
@@ -1165,7 +1105,7 @@ h1, .panel-heading h2, .stat-number { color: #f0f7f1; }
 .results-panel th, th { background: #17271d; color: #c1d0c4; }
 td { border-bottom-color: #253a2d; color: #d1dfd4; }
 tbody tr:hover { background: #16271c; }
-.student-cell > span > strong, .student-register-panel td > strong, .platform-directory-table td > strong, .result-sheet-table td > strong,
+.student-cell > span > strong, .student-register-panel td > strong, .result-sheet-table td > strong,
 .result-percentage, .assessment-table strong, .class-card h3, .mark { color: #e8f4e9 !important; }
 .student-cell small, .assessment-subtitle, .mark-denom { color: #a9b9ac; }
 .result-sheet-table td, .assessment-table td, .assignment-table td { color: #d1dfd4; }

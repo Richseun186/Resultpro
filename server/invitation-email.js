@@ -8,7 +8,7 @@ function escapeHtml(value) {
   })[character]);
 }
 
-function createActivationUrl(appBaseUrl, schoolSlug, token) {
+function createActivationUrl(appBaseUrl, token) {
   let base;
   try {
     base = new URL(appBaseUrl);
@@ -19,7 +19,7 @@ function createActivationUrl(appBaseUrl, schoolSlug, token) {
     && ["localhost", "127.0.0.1"].includes(base.hostname);
   if (base.protocol !== "https:" && !isLocalHttp) return null;
 
-  const activationUrl = new URL(`/school/${encodeURIComponent(schoolSlug)}`, base.origin);
+  const activationUrl = new URL("/", base.origin);
   activationUrl.hash = `invite=${encodeURIComponent(token)}`;
   return activationUrl.toString();
 }
@@ -37,7 +37,7 @@ export async function sendInvitationEmail(invitation, {
     };
   }
 
-  const activationUrl = createActivationUrl(appBaseUrl, invitation.schoolSlug, invitation.token);
+  const activationUrl = createActivationUrl(appBaseUrl, invitation.token);
   if (!activationUrl) {
     return {
       status: "failed",

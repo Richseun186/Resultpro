@@ -12,11 +12,9 @@ import {
   createSchoolClass,
   createSchoolStudent,
   deleteSchoolClass,
+  getSchool,
   getSchoolDashboard,
   getSchoolEducationalLevels,
-  getPlatformOverview,
-  setPlatformSchoolBillingDecision,
-  setPlatformSchoolArchived,
   getSchoolClassAttendance,
   getSchoolClassAttendanceReport,
   getSchoolGradingSettings,
@@ -42,7 +40,6 @@ import {
   getSchoolPublishedResultSheet,
   listSchoolTeachers,
   listSchoolClasses,
-  listSchools,
   listSchoolStudents,
   listSchoolSubjects,
   listSchoolAssessments,
@@ -104,12 +101,6 @@ import {
 } from "../shared/school-data.js";
 import { createCorsMiddleware } from "./cors.js";
 import { requireAuth } from "./auth.js";
-import {
-  isPlatformAdminEmail,
-  normalizePlatformSchoolArchiveInput,
-  normalizePlatformSchoolBillingDecision,
-  normalizePlatformSchoolDirectoryQuery,
-} from "./platform-admin.js";
 import { sendInvitationEmail } from "./invitation-email.js";
 import { sendAccountWelcomeEmail, sendTeacherRegistrationEmail } from "./account-email.js";
 import path from "node:path";
@@ -205,85 +196,18 @@ app.post("/api/account/welcome-email", requireAuth, async (request, response) =>
   }
 });
 
-app.get("/api/platform/access", requireAuth, (request, response) => {
-  response.set("Cache-Control", "no-store");
-  const configuredEmails = process.env.PLATFORM_ADMIN_EMAILS || "";
-  const isPlatformAdmin = request.auth.authType === "neon"
-    && isPlatformAdminEmail(request.auth.email, configuredEmails);
-  if (!isPlatformAdmin) {
-    const allowlistConfigured = configuredEmails.split(",").some((email) => email.trim());
-    console.warn("[platform-access] denied", { allowlistConfigured });
-  }
-  return response.json({ isPlatformAdmin });
-});
-
-app.get("/api/platform/overview", requireAuth, async (request, response) => {
-  if (request.auth.authType !== "neon" || !isPlatformAdminEmail(request.auth.email)) {
-    return response.status(403).json({ error: "Platform administrator access is required." });
-  }
-  const directoryQuery = normalizePlatformSchoolDirectoryQuery(request.query);
-  if (!directoryQuery) {
-    return response.status(400).json({ error: "The school directory page or search query is invalid." });
-  }
+app.get("/api/school", requireAuth, async (request, response) => {
   response.set("Cache-Control", "no-store");
   try {
-    const overview = await getPlatformOverview(directoryQuery);
-    return response.json({ overview });
+    const school = await getSchool();
+    const role = school ? await getSchoolRole(school.id, request.auth.userId) : null;
+    return response.json({ school, role });
   } catch (error) {
     return handleDatabaseError(error, response);
   }
 });
 
-app.put("/api/platform/schools/:schoolId/billing", requireAuth, async (request, response) => {
-  if (request.auth.authType !== "neon" || !isPlatformAdminEmail(request.auth.email)) {
-    return response.status(403).json({ error: "Platform administrator access is required." });
-  }
-  const { schoolId } = request.params;
-  const decision = normalizePlatformSchoolBillingDecision(request.body);
-  if (!isUuid(schoolId) || !decision) {
-    return response.status(400).json({ error: "Choose a valid billing decision and plan." });
-  }
-
-  try {
-    const billingSetting = await setPlatformSchoolBillingDecision(schoolId, decision, request.auth.userId);
-    if (!billingSetting) return response.status(404).json({ error: "School not found." });
-    response.set("Cache-Control", "no-store");
-    return response.json({ billingSetting });
-  } catch (error) {
-    return handleDatabaseError(error, response);
-  }
-});
-
-app.patch("/api/platform/schools/:schoolId/status", requireAuth, async (request, response) => {
-  if (request.auth.authType !== "neon" || !isPlatformAdminEmail(request.auth.email)) {
-    return response.status(403).json({ error: "Platform administrator access is required." });
-  }
-  const { schoolId } = request.params;
-  const status = normalizePlatformSchoolArchiveInput(request.body);
-  if (!isUuid(schoolId) || !status) {
-    return response.status(400).json({ error: "Choose a valid school status." });
-  }
-
-  try {
-    const schoolStatus = await setPlatformSchoolArchived(schoolId, status.archived);
-    if (!schoolStatus) return response.status(404).json({ error: "School not found." });
-    response.set("Cache-Control", "no-store");
-    return response.json({ schoolStatus });
-  } catch (error) {
-    return handleDatabaseError(error, response);
-  }
-});
-
-app.get("/api/schools", requireAuth, async (request, response) => {
-  try {
-    const schools = await listSchools(request.auth.userId);
-    return response.json({ schools });
-  } catch (error) {
-    return handleDatabaseError(error, response);
-  }
-});
-
-app.post("/api/schools", requireAuth, async (request, response) => {
+app.post("/api/school", requireAuth, async (request, response) => {
   const normalized = normalizeSchoolInput(request.body);
   const curriculum = normalizeSchoolCurriculumInput(request.body);
   if (!normalized || !curriculum) {
@@ -294,14 +218,30 @@ app.post("/api/schools", requireAuth, async (request, response) => {
 
   try {
     const school = await createSchool({ ...normalized, ...curriculum }, request.auth.userId);
+    if (!school) {
+      return response.status(409).json({ error: "This school is already set up." });
+    }
     return response.status(201).json({ school });
   } catch (error) {
     return handleDatabaseError(error, response);
   }
 });
 
-app.get("/api/schools/:schoolId/logo", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+const requireSchool = async (request, response, next) => {
+  try {
+    const school = await getSchool();
+    if (!school) return response.status(404).json({ error: "School is not set up yet." });
+    request.school = school;
+    return next();
+  } catch (error) {
+    return handleDatabaseError(error, response);
+  }
+};
+
+app.use("/api/school", requireSchool);
+
+app.get("/api/school/logo", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -316,8 +256,8 @@ app.get("/api/schools/:schoolId/logo", requireAuth, async (request, response) =>
   }
 });
 
-app.put("/api/schools/:schoolId/logo", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/logo", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const logoData = normalizeSchoolLogoData(request.body?.logoData);
   if (!isUuid(schoolId) || !logoData) {
     return response.status(400).json({ error: "Upload a valid PNG school logo no larger than 64 KB and 512 × 512 pixels." });
@@ -338,8 +278,8 @@ app.put("/api/schools/:schoolId/logo", requireAuth, async (request, response) =>
   }
 });
 
-app.delete("/api/schools/:schoolId/logo", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.delete("/api/school/logo", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -355,8 +295,8 @@ app.delete("/api/schools/:schoolId/logo", requireAuth, async (request, response)
   }
 });
 
-app.get("/api/schools/:schoolId/dashboard", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/dashboard", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -369,8 +309,8 @@ app.get("/api/schools/:schoolId/dashboard", requireAuth, async (request, respons
   }
 });
 
-app.get("/api/schools/:schoolId/subjects", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/subjects", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -383,8 +323,8 @@ app.get("/api/schools/:schoolId/subjects", requireAuth, async (request, response
   }
 });
 
-app.get("/api/schools/:schoolId/educational-levels", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/educational-levels", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -400,8 +340,8 @@ app.get("/api/schools/:schoolId/educational-levels", requireAuth, async (request
   }
 });
 
-app.put("/api/schools/:schoolId/educational-levels", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/educational-levels", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const levelCodes = normalizeEducationalLevelSelection(request.body?.levelCodes);
   if (!isUuid(schoolId) || !levelCodes) {
     return response.status(400).json({ error: "Select at least one valid educational level." });
@@ -423,8 +363,8 @@ app.put("/api/schools/:schoolId/educational-levels", requireAuth, async (request
   }
 });
 
-app.get("/api/schools/:schoolId/academic-calendar", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/academic-calendar", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -440,8 +380,8 @@ app.get("/api/schools/:schoolId/academic-calendar", requireAuth, async (request,
   }
 });
 
-app.get("/api/schools/:schoolId/academic-calendar/rollover-preview", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/academic-calendar/rollover-preview", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const rollover = normalizeAcademicRolloverInput({
     sourceAcademicYear: request.query.sourceAcademicYear,
     targetAcademicYear: request.query.targetAcademicYear,
@@ -470,8 +410,8 @@ app.get("/api/schools/:schoolId/academic-calendar/rollover-preview", requireAuth
   }
 });
 
-app.post("/api/schools/:schoolId/academic-calendar/sessions", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/academic-calendar/sessions", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const session = normalizeAcademicSessionInput(request.body);
   if (!isUuid(schoolId) || !session) {
     return response.status(400).json({ error: "Enter a valid academic year, such as 2026/2027." });
@@ -496,8 +436,8 @@ app.post("/api/schools/:schoolId/academic-calendar/sessions", requireAuth, async
   }
 });
 
-app.post("/api/schools/:schoolId/academic-calendar/rollover", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/academic-calendar/rollover", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const rollover = normalizeAcademicRolloverInput(request.body);
   if (!isUuid(schoolId) || !rollover) {
     return response.status(400).json({ error: "Choose consecutive academic sessions and valid student placement adjustments." });
@@ -536,8 +476,8 @@ app.post("/api/schools/:schoolId/academic-calendar/rollover", requireAuth, async
   }
 });
 
-app.put("/api/schools/:schoolId/academic-calendar/current-session", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/academic-calendar/current-session", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const session = normalizeAcademicSessionInput({ academicYear: request.body?.academicYear });
   if (!isUuid(schoolId) || !session) {
     return response.status(400).json({ error: "Select a valid academic session." });
@@ -557,8 +497,8 @@ app.put("/api/schools/:schoolId/academic-calendar/current-session", requireAuth,
   }
 });
 
-app.put("/api/schools/:schoolId/academic-calendar/current-term", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/academic-calendar/current-term", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const session = normalizeAcademicSessionInput({ academicYear: request.body?.academicYear });
   const term = request.body?.term;
   if (!isUuid(schoolId) || !session || !["Term 1", "Term 2", "Term 3"].includes(term)) {
@@ -579,8 +519,8 @@ app.put("/api/schools/:schoolId/academic-calendar/current-term", requireAuth, as
   }
 });
 
-app.put("/api/schools/:schoolId/academic-calendar/terms", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/academic-calendar/terms", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const session = normalizeAcademicSessionInput({ academicYear: request.body?.academicYear });
   const terms = normalizeAcademicTermDates(request.body?.terms);
   if (!isUuid(schoolId) || !session || !terms) {
@@ -601,8 +541,8 @@ app.put("/api/schools/:schoolId/academic-calendar/terms", requireAuth, async (re
   }
 });
 
-app.put("/api/schools/:schoolId/subjects", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/subjects", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
   const { grade, subjects } = request.body ?? {};
   const normalizedSubjects = normalizeSubjectSelection(grade, subjects);
@@ -626,8 +566,8 @@ app.put("/api/schools/:schoolId/subjects", requireAuth, async (request, response
   }
 });
 
-app.get("/api/schools/:schoolId/classes", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/classes", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const academicYear = typeof request.query.academicYear === "string" ? request.query.academicYear : null;
   if (!isUuid(schoolId) || (academicYear && !/^\d{4}\/\d{4}$/.test(academicYear))) {
     return response.status(400).json({ error: "Enter a valid school and academic year." });
@@ -650,8 +590,8 @@ app.get("/api/schools/:schoolId/classes", requireAuth, async (request, response)
   }
 });
 
-app.get("/api/schools/:schoolId/teaching-assignments", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/teaching-assignments", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -672,8 +612,8 @@ app.get("/api/schools/:schoolId/teaching-assignments", requireAuth, async (reque
   }
 });
 
-app.get("/api/schools/:schoolId/form-masters", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/form-masters", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -689,8 +629,8 @@ app.get("/api/schools/:schoolId/form-masters", requireAuth, async (request, resp
   }
 });
 
-app.get("/api/schools/:schoolId/my-signature", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/my-signature", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -716,8 +656,8 @@ app.get("/api/schools/:schoolId/my-signature", requireAuth, async (request, resp
   }
 });
 
-app.get("/api/schools/:schoolId/attendance", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/attendance", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const classId = typeof request.query.classId === "string" ? request.query.classId : "";
   const date = typeof request.query.date === "string" ? request.query.date : "";
   if (!isUuid(schoolId) || !isUuid(classId) || !isValidAttendanceDate(date)) {
@@ -739,8 +679,8 @@ app.get("/api/schools/:schoolId/attendance", requireAuth, async (request, respon
   }
 });
 
-app.get("/api/schools/:schoolId/attendance/report", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/attendance/report", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const classId = typeof request.query.classId === "string" ? request.query.classId : "";
   const from = typeof request.query.from === "string" ? request.query.from : "";
   const to = typeof request.query.to === "string" ? request.query.to : "";
@@ -763,8 +703,8 @@ app.get("/api/schools/:schoolId/attendance/report", requireAuth, async (request,
   }
 });
 
-app.put("/api/schools/:schoolId/attendance", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/attendance", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const attendance = normalizeAttendanceInput(request.body);
   if (!isUuid(schoolId) || !attendance) {
     return response.status(400).json({ error: "Enter a valid class, date, and attendance status for every active student." });
@@ -797,8 +737,9 @@ app.put("/api/schools/:schoolId/attendance", requireAuth, async (request, respon
   }
 });
 
-app.put("/api/schools/:schoolId/classes/:classId/teaching-assignments", requireAuth, async (request, response) => {
-  const { schoolId, classId } = request.params;
+app.put("/api/school/classes/:classId/teaching-assignments", requireAuth, async (request, response) => {
+  const { classId } = request.params;
+  const schoolId = request.school.id;
   const assignment = normalizeTeachingAssignmentInput({ ...request.body, classId });
   if (!isUuid(schoolId) || !assignment) {
     return response.status(400).json({ error: "Choose a valid teacher and subject for this class." });
@@ -822,8 +763,9 @@ app.put("/api/schools/:schoolId/classes/:classId/teaching-assignments", requireA
   }
 });
 
-app.delete("/api/schools/:schoolId/teaching-assignments/:assignmentId", requireAuth, async (request, response) => {
-  const { schoolId, assignmentId } = request.params;
+app.delete("/api/school/teaching-assignments/:assignmentId", requireAuth, async (request, response) => {
+  const { assignmentId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(assignmentId)) {
     return response.status(400).json({ error: "Enter a valid school and assignment." });
   }
@@ -842,8 +784,8 @@ app.delete("/api/schools/:schoolId/teaching-assignments/:assignmentId", requireA
   }
 });
 
-app.put("/api/schools/:schoolId/form-masters", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/form-masters", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const classId = request.body?.classId;
   const teacherUserId = request.body?.teacherUserId;
   if (
@@ -870,8 +812,9 @@ app.put("/api/schools/:schoolId/form-masters", requireAuth, async (request, resp
   }
 });
 
-app.delete("/api/schools/:schoolId/form-masters/:classId", requireAuth, async (request, response) => {
-  const { schoolId, classId } = request.params;
+app.delete("/api/school/form-masters/:classId", requireAuth, async (request, response) => {
+  const { classId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(classId)) {
     return response.status(400).json({ error: "Enter a valid school and class." });
   }
@@ -891,8 +834,8 @@ app.delete("/api/schools/:schoolId/form-masters/:classId", requireAuth, async (r
   }
 });
 
-app.put("/api/schools/:schoolId/my-signature", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/my-signature", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const signatureData = normalizeSignatureData(request.body?.signatureData);
   if (!isUuid(schoolId) || !signatureData) {
     return response.status(400).json({ error: "Upload a valid PNG signature no larger than 64 KB and 1600 × 600 pixels." });
@@ -920,8 +863,8 @@ app.put("/api/schools/:schoolId/my-signature", requireAuth, async (request, resp
   }
 });
 
-app.delete("/api/schools/:schoolId/my-signature", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.delete("/api/school/my-signature", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -939,8 +882,8 @@ app.delete("/api/schools/:schoolId/my-signature", requireAuth, async (request, r
   }
 });
 
-app.get("/api/schools/:schoolId/grading-settings", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/grading-settings", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -956,8 +899,8 @@ app.get("/api/schools/:schoolId/grading-settings", requireAuth, async (request, 
   }
 });
 
-app.put("/api/schools/:schoolId/grading-settings", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.put("/api/school/grading-settings", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const settings = normalizeGradingSettingsInput(request.body);
   if (!isUuid(schoolId) || !settings) {
     return response.status(400).json({
@@ -978,8 +921,8 @@ app.put("/api/schools/:schoolId/grading-settings", requireAuth, async (request, 
   }
 });
 
-app.get("/api/schools/:schoolId/result-sheet", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/result-sheet", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const classId = typeof request.query.classId === "string" ? request.query.classId : "";
   const term = typeof request.query.term === "string" ? request.query.term : "";
   if (!isUuid(schoolId) || !isUuid(classId) || !["Term 1", "Term 2", "Term 3"].includes(term)) {
@@ -1027,8 +970,8 @@ app.get("/api/schools/:schoolId/result-sheet", requireAuth, async (request, resp
   }
 });
 
-app.post("/api/schools/:schoolId/result-sheet/publish", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/result-sheet/publish", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const { classId, term } = request.body ?? {};
   if (!isUuid(schoolId) || !isUuid(classId) || !["Term 1", "Term 2", "Term 3"].includes(term)) {
     return response.status(400).json({ error: "Select a valid class and school term." });
@@ -1062,8 +1005,8 @@ app.post("/api/schools/:schoolId/result-sheet/publish", requireAuth, async (requ
   }
 });
 
-app.get("/api/schools/:schoolId/my-results", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/my-results", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -1107,8 +1050,8 @@ app.get("/api/schools/:schoolId/my-results", requireAuth, async (request, respon
   }
 });
 
-app.get("/api/schools/:schoolId/notifications", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/notifications", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -1125,8 +1068,9 @@ app.get("/api/schools/:schoolId/notifications", requireAuth, async (request, res
   }
 });
 
-app.post("/api/schools/:schoolId/notifications/:notificationId/read", requireAuth, async (request, response) => {
-  const { schoolId, notificationId } = request.params;
+app.post("/api/school/notifications/:notificationId/read", requireAuth, async (request, response) => {
+  const { notificationId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(notificationId)) {
     return response.status(400).json({ error: "Enter a valid notification." });
   }
@@ -1146,8 +1090,8 @@ app.post("/api/schools/:schoolId/notifications/:notificationId/read", requireAut
   }
 });
 
-app.get("/api/schools/:schoolId/assessments", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/assessments", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -1166,8 +1110,8 @@ app.get("/api/schools/:schoolId/assessments", requireAuth, async (request, respo
   }
 });
 
-app.post("/api/schools/:schoolId/assessments", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/assessments", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const assessment = normalizeAssessmentInput(request.body);
   if (!isUuid(schoolId) || !assessment) {
     return response.status(400).json({ error: "Enter a valid class, subject, title, term, maximum mark, and due date." });
@@ -1198,8 +1142,9 @@ app.post("/api/schools/:schoolId/assessments", requireAuth, async (request, resp
   }
 });
 
-app.get("/api/schools/:schoolId/assessments/:assessmentId/marks", requireAuth, async (request, response) => {
-  const { schoolId, assessmentId } = request.params;
+app.get("/api/school/assessments/:assessmentId/marks", requireAuth, async (request, response) => {
+  const { assessmentId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(assessmentId)) {
     return response.status(400).json({ error: "Enter a valid school and assessment." });
   }
@@ -1222,8 +1167,9 @@ app.get("/api/schools/:schoolId/assessments/:assessmentId/marks", requireAuth, a
   }
 });
 
-app.put("/api/schools/:schoolId/assessments/:assessmentId/marks", requireAuth, async (request, response) => {
-  const { schoolId, assessmentId } = request.params;
+app.put("/api/school/assessments/:assessmentId/marks", requireAuth, async (request, response) => {
+  const { assessmentId } = request.params;
+  const schoolId = request.school.id;
   const marks = normalizeAssessmentMarksInput(request.body);
   if (!isUuid(schoolId) || !isUuid(assessmentId) || !marks) {
     return response.status(400).json({ error: "Enter valid marks for the students on this assessment roster." });
@@ -1253,8 +1199,9 @@ app.put("/api/schools/:schoolId/assessments/:assessmentId/marks", requireAuth, a
   }
 });
 
-app.post("/api/schools/:schoolId/assessments/:assessmentId/submit", requireAuth, async (request, response) => {
-  const { schoolId, assessmentId } = request.params;
+app.post("/api/school/assessments/:assessmentId/submit", requireAuth, async (request, response) => {
+  const { assessmentId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(assessmentId)) {
     return response.status(400).json({ error: "Enter a valid school and assessment." });
   }
@@ -1275,8 +1222,9 @@ app.post("/api/schools/:schoolId/assessments/:assessmentId/submit", requireAuth,
   }
 });
 
-app.patch("/api/schools/:schoolId/assessments/:assessmentId/review", requireAuth, async (request, response) => {
-  const { schoolId, assessmentId } = request.params;
+app.patch("/api/school/assessments/:assessmentId/review", requireAuth, async (request, response) => {
+  const { assessmentId } = request.params;
+  const schoolId = request.school.id;
   const review = normalizeAssessmentReviewInput(request.body);
   if (!isUuid(schoolId) || !isUuid(assessmentId) || !review) {
     return response.status(400).json({ error: "Choose approve or return; add a note when returning marks." });
@@ -1298,8 +1246,8 @@ app.patch("/api/schools/:schoolId/assessments/:assessmentId/review", requireAuth
   }
 });
 
-app.post("/api/schools/:schoolId/classes", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/classes", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const classDetails = normalizeClassInput(request.body);
   if (!isUuid(schoolId) || !classDetails) {
     return response.status(400).json({ error: "Enter a valid grade, class section, and academic year." });
@@ -1324,8 +1272,9 @@ app.post("/api/schools/:schoolId/classes", requireAuth, async (request, response
   }
 });
 
-app.delete("/api/schools/:schoolId/classes/:classId", requireAuth, async (request, response) => {
-  const { schoolId, classId } = request.params;
+app.delete("/api/school/classes/:classId", requireAuth, async (request, response) => {
+  const { classId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(classId)) {
     return response.status(400).json({ error: "Enter a valid school and class." });
   }
@@ -1350,8 +1299,8 @@ app.delete("/api/schools/:schoolId/classes/:classId", requireAuth, async (reques
   }
 });
 
-app.get("/api/schools/:schoolId/students", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/students", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const classId = typeof request.query.classId === "string" ? request.query.classId : null;
   const search = typeof request.query.search === "string" ? request.query.search.trim() : "";
   const page = request.query.page === undefined ? 1 : Number(request.query.page);
@@ -1377,8 +1326,8 @@ app.get("/api/schools/:schoolId/students", requireAuth, async (request, response
   }
 });
 
-app.post("/api/schools/:schoolId/students", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/students", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const student = normalizeStudentInput(request.body);
   const photo = normalizeProfilePhotoInput(request.body);
   if (!isUuid(schoolId) || !student || !photo.valid) {
@@ -1403,8 +1352,8 @@ app.post("/api/schools/:schoolId/students", requireAuth, async (request, respons
   }
 });
 
-app.post("/api/schools/:schoolId/students/import", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/students/import", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const studentImport = normalizeStudentImportInput(request.body);
   if (!isUuid(schoolId) || !studentImport) {
     return response.status(400).json({
@@ -1439,8 +1388,9 @@ app.post("/api/schools/:schoolId/students/import", requireAuth, async (request, 
   }
 });
 
-app.put("/api/schools/:schoolId/students/:studentId", requireAuth, async (request, response) => {
-  const { schoolId, studentId } = request.params;
+app.put("/api/school/students/:studentId", requireAuth, async (request, response) => {
+  const { studentId } = request.params;
+  const schoolId = request.school.id;
   const student = normalizeStudentInput(request.body);
   const photo = normalizeProfilePhotoInput(request.body);
   if (!isUuid(schoolId) || !isUuid(studentId) || !student || !photo.valid) {
@@ -1465,8 +1415,9 @@ app.put("/api/schools/:schoolId/students/:studentId", requireAuth, async (reques
   }
 });
 
-app.patch("/api/schools/:schoolId/students/:studentId/status", requireAuth, async (request, response) => {
-  const { schoolId, studentId } = request.params;
+app.patch("/api/school/students/:studentId/status", requireAuth, async (request, response) => {
+  const { studentId } = request.params;
+  const schoolId = request.school.id;
   const { isActive } = request.body ?? {};
   if (!isUuid(schoolId) || !isUuid(studentId) || typeof isActive !== "boolean") {
     return response.status(400).json({ error: "Choose whether this student record should be active." });
@@ -1486,8 +1437,8 @@ app.patch("/api/schools/:schoolId/students/:studentId/status", requireAuth, asyn
   }
 });
 
-app.post("/api/schools/:schoolId/invitations", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.post("/api/school/invitations", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   const role = request.body?.role;
   const studentId = request.body?.studentId;
   const email = typeof request.body?.email === "string" ? request.body.email.trim().toLowerCase() : "";
@@ -1530,9 +1481,9 @@ app.post("/api/schools/:schoolId/invitations", requireAuth, async (request, resp
   }
 });
 
-app.post("/api/schools/:schoolId/teacher-credentials", requireAuth, async (request, response) => {
+app.post("/api/school/teacher-credentials", requireAuth, async (request, response) => {
   response.set("Cache-Control", "no-store");
-  const { schoolId } = request.params;
+  const schoolId = request.school.id;
   const teacher = normalizeTeacherRegistrationInput(request.body);
   const photo = normalizeProfilePhotoInput(request.body);
   if (!isUuid(schoolId) || !teacher || !photo.valid) {
@@ -1586,8 +1537,8 @@ app.post("/api/schools/:schoolId/teacher-credentials", requireAuth, async (reque
   }
 });
 
-app.get("/api/schools/:schoolId/invitations", requireAuth, async (request, response) => {
-  const { schoolId } = request.params;
+app.get("/api/school/invitations", requireAuth, async (request, response) => {
+  const schoolId = request.school.id;
   if (!isUuid(schoolId)) return response.status(400).json({ error: "Enter a valid school." });
 
   try {
@@ -1603,8 +1554,9 @@ app.get("/api/schools/:schoolId/invitations", requireAuth, async (request, respo
   }
 });
 
-app.post("/api/schools/:schoolId/invitations/:invitationId/resend", requireAuth, async (request, response) => {
-  const { schoolId, invitationId } = request.params;
+app.post("/api/school/invitations/:invitationId/resend", requireAuth, async (request, response) => {
+  const { invitationId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(invitationId)) {
     return response.status(400).json({ error: "Enter a valid invitation." });
   }
@@ -1626,8 +1578,9 @@ app.post("/api/schools/:schoolId/invitations/:invitationId/resend", requireAuth,
   }
 });
 
-app.delete("/api/schools/:schoolId/invitations/:invitationId", requireAuth, async (request, response) => {
-  const { schoolId, invitationId } = request.params;
+app.delete("/api/school/invitations/:invitationId", requireAuth, async (request, response) => {
+  const { invitationId } = request.params;
+  const schoolId = request.school.id;
   if (!isUuid(schoolId) || !isUuid(invitationId)) {
     return response.status(400).json({ error: "Enter a valid invitation." });
   }

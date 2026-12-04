@@ -4,20 +4,13 @@ import AsterLogoMark from "./AsterLogo.jsx";
 import EducationBackground from "./EducationBackground.jsx";
 import ExplainerVideo from "./ExplainerVideo.jsx";
 import DemoMode from "./DemoMode.jsx";
-import { authClient, pendingSchoolNameKey } from "./auth.js";
+import { authClient } from "./auth.js";
 import {
   curriculumByGrade,
   curriculumGrades,
   curriculumLevels,
   normalizeEducationalLevelSelection,
 } from "../shared/curriculum.js";
-import {
-  billablePlans,
-  customQuotePlan,
-  freePlan,
-  getPricingTierForActiveStudents,
-  subscriptionPlans,
-} from "../shared/billing-plans.js";
 import {
   defaultGradingSettings,
   groupPublishedResultRowsByStudent,
@@ -127,7 +120,6 @@ function clearTeacherSession() {
   }
 }
 
-const schoolSlugFromPath = () => window.location.pathname.match(/^\/school\/([a-z0-9-]+)\/?$/i)?.[1] || "";
 const copyGradingSettings = (settings) => ({
   ...settings,
   bands: settings.bands.map((band) => ({ ...band })),
@@ -296,7 +288,7 @@ async function prepareProfilePhotoImage(file) {
 function StudentReportCard({ school, result, rows, signatures, logoData }) {
   const summary = summarizePublishedResultRows(rows);
   const student = rows[0];
-  const schoolCode = school.slug || school.id;
+  const schoolCode = school.id;
   const schoolMark = school.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
   const averagePercentage = summary.averagePercentage;
   return <article className="student-report-card">
@@ -407,23 +399,7 @@ function App() {
   const [resetToken] = useState(() => new URLSearchParams(window.location.search).get("token") || "");
   const [page, setPage] = useState("overview");
   const [school, setSchool] = useState(null);
-  const [schoolRouteError, setSchoolRouteError] = useState(false);
-  const [schools, setSchools] = useState([]);
-  const [loadingSchools, setLoadingSchools] = useState(true);
-  const [platformAccess, setPlatformAccess] = useState(null);
-  const [platformAccessError, setPlatformAccessError] = useState("");
-  const [platformOverview, setPlatformOverview] = useState(null);
-  const [loadingPlatformOverview, setLoadingPlatformOverview] = useState(false);
-  const [platformOverviewError, setPlatformOverviewError] = useState("");
-  const [platformRefresh, setPlatformRefresh] = useState(0);
-  const [platformSchoolSearchDraft, setPlatformSchoolSearchDraft] = useState("");
-  const [platformSchoolSearch, setPlatformSchoolSearch] = useState("");
-  const [platformSchoolPage, setPlatformSchoolPage] = useState(1);
-  const [platformBillingDrafts, setPlatformBillingDrafts] = useState({});
-  const [platformBillingSaving, setPlatformBillingSaving] = useState("");
-  const [platformBillingFeedback, setPlatformBillingFeedback] = useState({});
-  const [platformSchoolStatusSaving, setPlatformSchoolStatusSaving] = useState("");
-  const [platformSchoolStatusFeedback, setPlatformSchoolStatusFeedback] = useState({});
+  const [loadingSchool, setLoadingSchool] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [explainerOpen, setExplainerOpen] = useState(false);
   const [step, setStep] = useState(1);
@@ -603,24 +579,7 @@ function App() {
   const [form, setForm] = useState({ name: "", schoolType: "", country: "", email: "", accessMode: "invite" });
   const role = school?.role || "admin";
   const verifiedEmail = session?.user?.email?.trim().toLowerCase() || "";
-  const platformAdmin = platformAccess?.email === verifiedEmail && platformAccess?.isPlatformAdmin === true;
-  const accountRoleLabel = platformAdmin
-    ? "Platform owner"
-    : school
-      ? portalData[role].label
-      : "No school profile";
-  const platformOverviewForUser = platformOverview?.email === verifiedEmail ? platformOverview : null;
-  const platformDirectory = platformOverviewForUser?.directory;
-  const platformDirectoryPageCount = platformDirectory
-    ? Math.ceil(platformDirectory.totalCount / platformDirectory.pageSize)
-    : 0;
-  const platformDirectoryFirstRow = platformDirectory?.totalCount
-    ? ((platformDirectory.page - 1) * platformDirectory.pageSize) + 1
-    : 0;
-  const platformDirectoryLastRow = platformDirectory
-    ? Math.min(platformDirectory.page * platformDirectory.pageSize, platformDirectory.totalCount)
-    : 0;
-  const platformSchoolActionBusy = Boolean(platformBillingSaving || platformSchoolStatusSaving);
+  const accountRoleLabel = school ? portalData[role].label : "No school profile";
   const current = portalData[role];
   const visibleNavigation = school
     ? navigation.filter(([id]) => role === "admin" || (role === "teacher" && ["overview", "results", "attendance", "classes"].includes(id)) || (["student", "parent"].includes(role) && ["overview", "results"].includes(id)))
@@ -834,9 +793,7 @@ function App() {
   useEffect(() => {
     function handleTeacherSessionExpired() {
       setSession(null);
-      setSchools([]);
       setSchool(null);
-      setSchoolRouteError(false);
       setAuthNotice("Your teacher session expired. Sign in again with your teacher ID and password.");
     }
     window.addEventListener("aster:teacher-session-expired", handleTeacherSessionExpired);
@@ -858,7 +815,7 @@ function App() {
     setSchoolLogoSchoolId(school.id);
     setSchoolLogoLoading(true);
     setSchoolLogoError("");
-    apiRequest(`/api/schools/${school.id}/logo`)
+    apiRequest(`/api/school/logo`)
       .then(({ logoData }) => {
         if (active) setSchoolLogoData(logoData);
       })
@@ -927,14 +884,12 @@ function App() {
   useEffect(() => {
     let active = true;
     if (!session?.user?.emailVerified) {
-      setSchools([]);
       setSchool(null);
-      setSchoolRouteError(false);
-      setLoadingSchools(false);
+      setLoadingSchool(false);
       return () => { active = false; };
     }
-    setLoadingSchools(true);
-    async function loadWorkspace() {
+    setLoadingSchool(true);
+    async function loadSchool() {
       const inviteToken = new URLSearchParams(window.location.hash.slice(1)).get("invite");
       if (inviteToken) {
         try {
@@ -949,134 +904,19 @@ function App() {
           window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
         }
       }
-      const payload = await apiRequest("/api/schools");
+      const payload = await apiRequest("/api/school");
       if (!active) return;
-      setSchools(payload.schools);
-      const requestedSlug = schoolSlugFromPath();
-      const requestedSchool = requestedSlug
-        ? payload.schools.find((item) => item.slug === requestedSlug)
-        : null;
-      if (requestedSlug) {
-        setSchool(requestedSchool || null);
-      } else {
-        setSchool((previous) => payload.schools.find((item) => item.id === previous?.id) || payload.schools[0] || null);
-      }
-      setSchoolRouteError(Boolean(requestedSlug && !requestedSchool));
-      try {
-        if (payload.schools.length) {
-          window.sessionStorage.removeItem(pendingSchoolNameKey);
-        } else {
-          const pendingSchoolName = window.sessionStorage.getItem(pendingSchoolNameKey)?.trim();
-          if (pendingSchoolName) {
-            setForm((previous) => ({ ...previous, name: pendingSchoolName }));
-            resetSchoolSetup();
-            setModalOpen(true);
-          }
-        }
-      } catch {
-        setToast(payload.schools.length
-          ? "Your dashboard is ready, but the saved signup name could not be cleared."
-          : "Your saved school name could not be restored. Choose Create school profile to enter it.");
-      }
+      setSchool(payload.school ? { ...payload.school, role: payload.role } : null);
     }
-    loadWorkspace()
+    loadSchool()
       .catch((requestError) => {
-        if (active) setToast(requestError.message || "Could not load your school profiles.");
+        if (active) setToast(requestError.message || "Could not load your school workspace.");
       })
       .finally(() => {
-        if (active) setLoadingSchools(false);
+        if (active) setLoadingSchool(false);
       });
     return () => { active = false; };
   }, [session]);
-
-  useEffect(() => {
-      let active = true;
-      if (!session?.user?.emailVerified || !verifiedEmail) {
-        setPlatformAccess(null);
-        setPlatformAccessError("");
-        setPlatformOverview(null);
-        setPage((currentPage) => currentPage === "platform" ? "overview" : currentPage);
-        return () => { active = false; };
-      }
-
-      setPlatformAccess(null);
-      setPlatformAccessError("");
-      setPlatformOverview(null);
-      apiRequest("/api/platform/access")
-        .then(({ isPlatformAdmin }) => {
-          if (!active) return;
-          setPlatformAccess({ email: verifiedEmail, isPlatformAdmin: isPlatformAdmin === true });
-          if (isPlatformAdmin !== true) {
-            setPlatformOverview(null);
-            setPage((currentPage) => currentPage === "platform" ? "overview" : currentPage);
-          }
-        })
-        .catch((requestError) => {
-          if (!active) return;
-          setPlatformAccess({ email: verifiedEmail, isPlatformAdmin: false });
-          setPlatformAccessError(requestError.message || "Could not check platform access.");
-          setPlatformOverview(null);
-          setPage((currentPage) => currentPage === "platform" ? "overview" : currentPage);
-          setToast(`Could not check platform access: ${requestError.message || "try again later."}`);
-        });
-      return () => { active = false; };
-  }, [session?.user?.email, session?.user?.emailVerified, verifiedEmail]);
-
-  useEffect(() => {
-    if (platformAdmin && !loadingSchools && schools.length === 0) {
-      setPage("platform");
-    }
-  }, [platformAdmin, loadingSchools, schools.length]);
-
-  useEffect(() => {
-      let active = true;
-      if (!platformAdmin || page !== "platform") {
-        setLoadingPlatformOverview(false);
-        return () => { active = false; };
-      }
-
-      setLoadingPlatformOverview(true);
-      setPlatformOverviewError("");
-      const search = encodeURIComponent(platformSchoolSearch);
-      apiRequest(`/api/platform/overview?page=${platformSchoolPage}&search=${search}`)
-        .then(({ overview }) => {
-          if (active) setPlatformOverview({ ...overview, email: verifiedEmail });
-        })
-        .catch((requestError) => {
-          if (!active) return;
-          setPlatformOverview(null);
-          setPlatformOverviewError(requestError.message || "Could not load platform operations.");
-        })
-        .finally(() => {
-          if (active) setLoadingPlatformOverview(false);
-        });
-      return () => { active = false; };
-  }, [platformAdmin, page, platformRefresh, platformSchoolPage, platformSchoolSearch, verifiedEmail]);
-
-  useEffect(() => {
-    setPlatformBillingDrafts({});
-    setPlatformBillingFeedback({});
-    setPlatformSchoolStatusFeedback({});
-    setPlatformSchoolSearchDraft("");
-    setPlatformSchoolSearch("");
-    setPlatformSchoolPage(1);
-  }, [verifiedEmail]);
-
-  useEffect(() => {
-    function restoreSchoolFromPath() {
-      const requestedSlug = schoolSlugFromPath();
-      const requestedSchool = requestedSlug
-        ? schools.find((item) => item.slug === requestedSlug)
-        : schools[0] || null;
-      setSchool(requestedSchool || null);
-      setSchoolRouteError(Boolean(requestedSlug && !requestedSchool));
-      setPage("overview");
-      setSidebarOpen(false);
-    }
-
-    window.addEventListener("popstate", restoreSchoolFromPath);
-    return () => window.removeEventListener("popstate", restoreSchoolFromPath);
-  }, [schools]);
 
   useEffect(() => {
     let active = true;
@@ -1087,7 +927,7 @@ function App() {
 
     setDashboardLoading(true);
     setDashboardError(null);
-    apiRequest(`/api/schools/${school.id}/dashboard`)
+    apiRequest(`/api/school/dashboard`)
       .then(({ dashboard }) => {
         if (active) setDashboardData({ ...dashboard, schoolId: school.id });
       })
@@ -1114,7 +954,7 @@ function App() {
 
     setLoadingInvitations(true);
     setInvitationError(null);
-    apiRequest(`/api/schools/${school.id}/invitations`)
+    apiRequest(`/api/school/invitations`)
       .then(({ invitations }) => {
         if (active) setInvitationData({ schoolId: school.id, invitations });
       })
@@ -1145,7 +985,7 @@ function App() {
     setAcademicCalendarData(null);
     setLoadingAcademicCalendar(true);
     setAcademicCalendarError("");
-    apiRequest(`/api/schools/${school.id}/academic-calendar`)
+    apiRequest(`/api/school/academic-calendar`)
       .then(({ calendar }) => {
         if (!Array.isArray(calendar?.sessions)) throw new Error("The school’s academic calendar could not be read.");
         if (!active) return;
@@ -1240,7 +1080,7 @@ function App() {
     setDraftEducationalLevelCodes([]);
     setLoadingEducationalLevels(true);
     setEducationalLevelError("");
-    apiRequest(`/api/schools/${school.id}/educational-levels`)
+    apiRequest(`/api/school/educational-levels`)
       .then(({ levels }) => {
         const levelCodes = Array.isArray(levels) ? levels.filter((level) => level.active).map((level) => level.code) : [];
         if (!normalizeEducationalLevelSelection(levelCodes)) {
@@ -1277,7 +1117,7 @@ function App() {
 
     setLoadingSubjects(true);
     setSubjectError("");
-    apiRequest(`/api/schools/${school.id}/subjects`)
+    apiRequest(`/api/school/subjects`)
       .then(({ subjects }) => {
         if (!active) return;
         const byGrade = Object.fromEntries(
@@ -1309,7 +1149,7 @@ function App() {
     setGradingSettingsError("");
     setGradingSettings(null);
     setDraftGradingSettings(copyGradingSettings(defaultGradingSettings));
-    apiRequest(`/api/schools/${school.id}/grading-settings`)
+    apiRequest(`/api/school/grading-settings`)
       .then(({ settings }) => {
         const normalized = normalizeGradingSettingsInput(settings);
         if (!normalized) throw new Error("The saved grading rules are invalid. Contact support before publishing results.");
@@ -1335,7 +1175,7 @@ function App() {
 
     setLoadingClasses(true);
     setClassError("");
-    apiRequest(`/api/schools/${school.id}/classes`)
+    apiRequest(`/api/school/classes`)
       .then(({ classes }) => {
         if (active) setSchoolClasses(classes);
       })
@@ -1374,7 +1214,7 @@ function App() {
     setAttendanceError("");
     setAttendanceData(null);
     const query = new URLSearchParams({ classId: attendanceClassId, date: attendanceDate });
-    apiRequest(`/api/schools/${school.id}/attendance?${query}`)
+    apiRequest(`/api/school/attendance?${query}`)
       .then(({ attendance }) => {
         if (active) {
           setAttendanceData({
@@ -1412,7 +1252,7 @@ function App() {
     setLoadingResultSheet(true);
     setResultSheetError("");
     const query = new URLSearchParams({ classId: resultSheetClassId, term: resultSheetTerm });
-    apiRequest(`/api/schools/${school.id}/result-sheet?${query}`)
+    apiRequest(`/api/school/result-sheet?${query}`)
       .then((data) => {
         if (active) setResultSheet(data);
       })
@@ -1440,7 +1280,7 @@ function App() {
 
     setLoadingStudentResults(true);
     setStudentResultError("");
-    apiRequest(`/api/schools/${school.id}/my-results`)
+    apiRequest(`/api/school/my-results`)
       .then((data) => {
         if (!active) return;
         setStudentResultData(data);
@@ -1488,7 +1328,7 @@ function App() {
     setStudentNotificationUnreadCount(0);
     setStudentNotificationsLoading(true);
     setStudentNotificationsError("");
-    apiRequest(`/api/schools/${school.id}/notifications`)
+    apiRequest(`/api/school/notifications`)
       .then(({ notifications, unreadCount }) => {
         if (!active) return;
         setStudentNotifications(notifications);
@@ -1526,7 +1366,7 @@ function App() {
 
     setLoadingAssignments(true);
     setAssignmentError("");
-    apiRequest(`/api/schools/${school.id}/teaching-assignments`)
+    apiRequest(`/api/school/teaching-assignments`)
       .then(({ teachers, assignments }) => {
         if (!active) return;
         setTeacherRoster(teachers);
@@ -1557,7 +1397,7 @@ function App() {
 
     setFormMasterLoading(true);
     setFormMasterError("");
-    apiRequest(`/api/schools/${school.id}/form-masters`)
+    apiRequest(`/api/school/form-masters`)
       .then(({ assignments }) => {
         if (active) setFormMasterAssignments(assignments);
       })
@@ -1585,7 +1425,7 @@ function App() {
 
     setSignatureLoading(true);
     setSignatureError("");
-    apiRequest(`/api/schools/${school.id}/my-signature`)
+    apiRequest(`/api/school/my-signature`)
       .then((data) => {
         if (!active) return;
         setMySignature(data.signatureData);
@@ -1616,7 +1456,7 @@ function App() {
 
     setLoadingAssessments(true);
     setAssessmentError("");
-    apiRequest(`/api/schools/${school.id}/assessments`)
+    apiRequest(`/api/school/assessments`)
       .then(({ assessments: rows }) => {
         if (active) setAssessments(rows);
       })
@@ -1640,7 +1480,7 @@ function App() {
 
     setAssessmentDetailLoading(true);
     setAssessmentError("");
-    apiRequest(`/api/schools/${school.id}/assessments/${selectedAssessmentId}/marks`)
+    apiRequest(`/api/school/assessments/${selectedAssessmentId}/marks`)
       .then((result) => {
         if (!active) return;
         setAssessmentDetail(result);
@@ -1689,7 +1529,7 @@ function App() {
     const query = new URLSearchParams({ page: String(studentPage) });
     if (studentClassFilter) query.set("classId", studentClassFilter);
     if (studentSearch.trim()) query.set("search", studentSearch.trim());
-    apiRequest(`/api/schools/${school.id}/students?${query}`)
+    apiRequest(`/api/school/students?${query}`)
       .then(({ students, total }) => {
         if (!active) return;
         setStudentRows(students);
@@ -1760,159 +1600,13 @@ function App() {
     setModalOpen(true);
   }
 
-  function switchSchool(schoolId) {
-    const nextSchool = schools.find((item) => item.id === schoolId);
-    if (!nextSchool || nextSchool.id === school?.id) return;
-    window.history.pushState(null, "", nextSchool.portalUrl || `/school/${nextSchool.slug}`);
-    setSchool(nextSchool);
-    setSchoolRouteError(false);
-    setPage("overview");
-    setSidebarOpen(false);
-    setToast(`Switched to ${nextSchool.name}.`);
-  }
-
-  function updatePlatformBillingDraft(schoolRow, field, value) {
-    setPlatformBillingDrafts((previous) => {
-      const current = previous[schoolRow.id] || {
-        billingStatus: schoolRow.billingStatus || "pending",
-        planId: schoolRow.planId || "",
-      };
-      return {
-        ...previous,
-        [schoolRow.id]: {
-          ...current,
-          [field]: value,
-          ...(field === "billingStatus" && value !== "paid" ? { planId: "" } : {}),
-        },
-      };
-    });
-    setPlatformBillingFeedback((previous) => ({ ...previous, [schoolRow.id]: null }));
-  }
-
-  async function savePlatformBillingDecision(schoolRow) {
-    const draft = platformBillingDrafts[schoolRow.id] || {
-      billingStatus: schoolRow.billingStatus || "pending",
-      planId: schoolRow.planId || "",
-    };
-    if (draft.billingStatus === "paid" && !draft.planId) {
-      setPlatformBillingFeedback((previous) => ({
-        ...previous,
-        [schoolRow.id]: { message: "Choose a plan before saving a paid status.", error: true },
-      }));
-      return;
-    }
-
-    setPlatformBillingSaving(schoolRow.id);
-    setPlatformBillingFeedback((previous) => ({ ...previous, [schoolRow.id]: null }));
-    try {
-      const { billingSetting } = await apiRequest(`/api/platform/schools/${schoolRow.id}/billing`, {
-        method: "PUT",
-        body: JSON.stringify({
-          billingStatus: draft.billingStatus,
-          planId: draft.billingStatus === "paid" ? draft.planId : null,
-        }),
-      });
-      setPlatformOverview((previous) => previous ? {
-        ...previous,
-        schools: previous.schools.map((row) => row.id === schoolRow.id
-          ? { ...row, ...billingSetting }
-          : row),
-      } : previous);
-      setPlatformBillingDrafts((previous) => ({
-        ...previous,
-        [schoolRow.id]: {
-          billingStatus: billingSetting.billingStatus,
-          planId: billingSetting.planId || "",
-        },
-      }));
-      setPlatformBillingFeedback((previous) => ({
-        ...previous,
-        [schoolRow.id]: { message: "Saved. No charge or access change was made.", error: false },
-      }));
-    } catch (requestError) {
-      setPlatformBillingFeedback((previous) => ({
-        ...previous,
-        [schoolRow.id]: {
-          message: requestError.message || "Could not save this billing decision.",
-          error: true,
-        },
-      }));
-    } finally {
-      setPlatformBillingSaving("");
-    }
-  }
-
-  async function setPlatformSchoolArchived(schoolRow, archived) {
-    if (archived && !window.confirm(
-      `Archive ${schoolRow.name}? School access will stop, but all records will be preserved and can be restored.`,
-    )) return;
-
-    setPlatformSchoolStatusSaving(schoolRow.id);
-    setPlatformSchoolStatusFeedback((previous) => ({ ...previous, [schoolRow.id]: null }));
-    try {
-      const { schoolStatus } = await apiRequest(`/api/platform/schools/${schoolRow.id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ archived }),
-      });
-      setPlatformOverview((previous) => previous ? {
-        ...previous,
-        schools: previous.schools.map((row) => row.id === schoolRow.id
-          ? { ...row, archivedAt: schoolStatus.archivedAt }
-          : row),
-      } : previous);
-
-      if (archived) {
-        setSchools((previous) => previous.filter((item) => item.id !== schoolRow.id));
-        if (school?.id === schoolRow.id) {
-          window.history.replaceState(null, "", "/");
-          setSchool(null);
-        }
-      } else {
-        try {
-          const { schools: memberships } = await apiRequest("/api/schools");
-          setSchools(memberships);
-        } catch (refreshError) {
-          setPlatformSchoolStatusFeedback((previous) => ({
-            ...previous,
-            [schoolRow.id]: {
-              message: `School restored, but your workspace list could not refresh. Reload to update it. ${refreshError.message || ""}`.trim(),
-              error: true,
-            },
-          }));
-          return;
-        }
-      }
-
-      setPlatformSchoolStatusFeedback((previous) => ({
-        ...previous,
-        [schoolRow.id]: {
-          message: archived
-            ? "School archived. Access is disabled; all records are preserved."
-            : "School restored. Existing members can access it again.",
-          error: false,
-        },
-      }));
-    } catch (requestError) {
-      setPlatformSchoolStatusFeedback((previous) => ({
-        ...previous,
-        [schoolRow.id]: {
-          message: requestError.message || "Could not update this school.",
-          error: true,
-        },
-      }));
-    } finally {
-      setPlatformSchoolStatusSaving("");
-    }
-  }
-
   async function createSchool(event) {
     event.preventDefault();
     if (step !== 3) return;
     setSaving(true);
     setError("");
-    const createdFromPlatform = page === "platform";
     try {
-      const payload = await apiRequest("/api/schools", {
+      const payload = await apiRequest("/api/school", {
         method: "POST",
         body: JSON.stringify({
           ...form,
@@ -1923,16 +1617,10 @@ function App() {
         }),
       });
       setSchool(payload.school);
-      setSchools((previous) => [payload.school, ...previous]);
-      window.history.replaceState(null, "", payload.school.portalUrl);
-      setSchoolRouteError(false);
-      if (createdFromPlatform) setPage("overview");
       setModalOpen(false);
       setToast(`School profile created for ${payload.school.name}.`);
       setForm({ name: "", schoolType: "", country: "", email: "", accessMode: "invite" });
-      setSetupLevelCodes([]);
-      setSetupSelectedGrade("");
-      setSetupSubjectsByGrade({});
+      resetSchoolSetup();
     } catch (requestError) {
       setError(requestError.message || "The API could not be reached. Please try again.");
     } finally {
@@ -1947,7 +1635,7 @@ function App() {
     setTeacherRegistrationError("");
     setTeacherRegistration(null);
     try {
-      const payload = await apiRequest(`/api/schools/${school.id}/teacher-credentials`, {
+      const payload = await apiRequest(`/api/school/teacher-credentials`, {
         method: "POST",
         body: JSON.stringify({ email: inviteEmail, teacherName, photoData: teacherPhotoData }),
       });
@@ -2009,7 +1697,7 @@ function App() {
     setInvitationUrl("");
     setInvitationEmailDelivery(null);
     try {
-      const payload = await apiRequest(`/api/schools/${school.id}/invitations`, {
+      const payload = await apiRequest(`/api/school/invitations`, {
         method: "POST",
         body: JSON.stringify({ email, role: "student", studentId: student.id }),
       });
@@ -2017,7 +1705,7 @@ function App() {
         status: "unavailable",
         message: "Email delivery status is unavailable. Copy the activation link and send it manually.",
       };
-      setInvitationUrl(`${window.location.origin}${school.portalUrl || `/school/${school.slug}`}#invite=${encodeURIComponent(payload.invitation.token)}`);
+      setInvitationUrl(`${window.location.origin}/#invite=${encodeURIComponent(payload.invitation.token)}`);
       setInvitationLabel(`Student portal access for ${student.firstName} ${student.lastName} · ${payload.invitation.email}`);
       setInvitationEmailDelivery(emailDelivery);
       setPage("access");
@@ -2034,7 +1722,7 @@ function App() {
     if (!window.confirm(`Publish and freeze ${resultSheet.schoolClass.grade} ${resultSheet.schoolClass.section} · ${resultSheetTerm}?`)) return;
     setResultSheetError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/result-sheet/publish`, {
+      await apiRequest(`/api/school/result-sheet/publish`, {
         method: "POST",
         body: JSON.stringify({ classId: resultSheetClassId, term: resultSheetTerm }),
       });
@@ -2050,7 +1738,7 @@ function App() {
     setSavingAttendance(true);
     setAttendanceError("");
     try {
-      const { savedCount } = await apiRequest(`/api/schools/${school.id}/attendance`, {
+      const { savedCount } = await apiRequest(`/api/school/attendance`, {
         method: "PUT",
         body: JSON.stringify({
           classId: attendanceClassId,
@@ -2079,7 +1767,7 @@ function App() {
       to: attendanceReportTo,
     });
     try {
-      const { report } = await apiRequest(`/api/schools/${school.id}/attendance/report?${query}`);
+      const { report } = await apiRequest(`/api/school/attendance/report?${query}`);
       setAttendanceReportData({
         schoolId: school.id,
         classId: attendanceClassId,
@@ -2138,7 +1826,7 @@ function App() {
     setAcademicCalendarSaving("new-session");
     setAcademicCalendarError("");
     try {
-      const { calendar } = await apiRequest(`/api/schools/${school.id}/academic-calendar/sessions`, {
+      const { calendar } = await apiRequest(`/api/school/academic-calendar/sessions`, {
         method: "POST",
         body: JSON.stringify({ academicYear: newAcademicYear, isCurrent: newAcademicSessionIsCurrent }),
       });
@@ -2157,7 +1845,7 @@ function App() {
     setAcademicCalendarSaving(`session-${academicYear}`);
     setAcademicCalendarError("");
     try {
-      const { calendar } = await apiRequest(`/api/schools/${school.id}/academic-calendar/current-session`, {
+      const { calendar } = await apiRequest(`/api/school/academic-calendar/current-session`, {
         method: "PUT",
         body: JSON.stringify({ academicYear }),
       });
@@ -2175,7 +1863,7 @@ function App() {
     setAcademicCalendarSaving(`term-${academicYear}`);
     setAcademicCalendarError("");
     try {
-      const { calendar } = await apiRequest(`/api/schools/${school.id}/academic-calendar/current-term`, {
+      const { calendar } = await apiRequest(`/api/school/academic-calendar/current-term`, {
         method: "PUT",
         body: JSON.stringify({ academicYear, term }),
       });
@@ -2194,7 +1882,7 @@ function App() {
     setAcademicCalendarSaving(`dates-${academicYear}`);
     setAcademicCalendarError("");
     try {
-      const { calendar } = await apiRequest(`/api/schools/${school.id}/academic-calendar/terms`, {
+      const { calendar } = await apiRequest(`/api/school/academic-calendar/terms`, {
         method: "PUT",
         body: JSON.stringify({ academicYear, terms: academicTermDrafts[academicYear] || [] }),
       });
@@ -2229,7 +1917,7 @@ function App() {
         targetAcademicYear: rolloverTargetYear,
       });
       const { preview } = await apiRequest(
-        `/api/schools/${school.id}/academic-calendar/rollover-preview?${query}`,
+        `/api/school/academic-calendar/rollover-preview?${query}`,
       );
       if (!Array.isArray(preview?.students)) throw new Error("The rollover preview could not be verified.");
       setRolloverPreview({ ...preview, schoolId: school.id });
@@ -2259,7 +1947,7 @@ function App() {
       const exceptions = plannedRolloverStudents
         .filter((student) => student.action !== student.defaultAction)
         .map(({ id, action }) => ({ studentId: id, action }));
-      const { rollover } = await apiRequest(`/api/schools/${school.id}/academic-calendar/rollover`, {
+      const { rollover } = await apiRequest(`/api/school/academic-calendar/rollover`, {
         method: "POST",
         body: JSON.stringify({
           sourceAcademicYear: academicRolloverPreview.sourceAcademicYear,
@@ -2292,7 +1980,7 @@ function App() {
     setSavingEducationalLevels(true);
     setEducationalLevelError("");
     try {
-      const { levels } = await apiRequest(`/api/schools/${school.id}/educational-levels`, {
+      const { levels } = await apiRequest(`/api/school/educational-levels`, {
         method: "PUT",
         body: JSON.stringify({ levelCodes: normalizedEducationalLevelDraft }),
       });
@@ -2322,7 +2010,7 @@ function App() {
     setSubjectError("");
     try {
       const subjects = draftSubjects[selectedGrade] || [];
-      const payload = await apiRequest(`/api/schools/${school.id}/subjects`, {
+      const payload = await apiRequest(`/api/school/subjects`, {
         method: "PUT",
         body: JSON.stringify({ grade: selectedGrade, subjects }),
       });
@@ -2377,7 +2065,7 @@ function App() {
     setSavingGradingSettings(true);
     setGradingSettingsError("");
     try {
-      const { settings } = await apiRequest(`/api/schools/${school.id}/grading-settings`, {
+      const { settings } = await apiRequest(`/api/school/grading-settings`, {
         method: "PUT",
         body: JSON.stringify(normalizedGradingDraft),
       });
@@ -2398,7 +2086,7 @@ function App() {
     setCreatingClass(true);
     setClassError("");
     try {
-      const { schoolClass } = await apiRequest(`/api/schools/${school.id}/classes`, {
+      const { schoolClass } = await apiRequest(`/api/school/classes`, {
         method: "POST",
         body: JSON.stringify(classForm),
       });
@@ -2417,7 +2105,7 @@ function App() {
     if (!window.confirm(`Delete ${schoolClass.grade} ${schoolClass.section}?`)) return;
     setClassError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/classes/${schoolClass.id}`, { method: "DELETE" });
+      await apiRequest(`/api/school/classes/${schoolClass.id}`, { method: "DELETE" });
       setSchoolClasses((previous) => previous.filter((item) => item.id !== schoolClass.id));
       setClassRefresh((previous) => previous + 1);
       setToast(`${schoolClass.grade} ${schoolClass.section} deleted.`);
@@ -2432,7 +2120,7 @@ function App() {
     setAssessmentBusy(true);
     setAssessmentError("");
     try {
-      const { assessment } = await apiRequest(`/api/schools/${school.id}/assessments`, {
+      const { assessment } = await apiRequest(`/api/school/assessments`, {
         method: "POST",
         body: JSON.stringify({
           ...assessmentForm,
@@ -2455,7 +2143,7 @@ function App() {
     setAssessmentBusy(true);
     setAssessmentError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/assessments/${assessmentDetail.assessment.id}/marks`, {
+      await apiRequest(`/api/school/assessments/${assessmentDetail.assessment.id}/marks`, {
         method: "PUT",
         body: JSON.stringify({
           marks: assessmentMarks.map((mark) => ({
@@ -2465,7 +2153,7 @@ function App() {
         }),
       });
       if (submit) {
-        await apiRequest(`/api/schools/${school.id}/assessments/${assessmentDetail.assessment.id}/submit`, { method: "POST" });
+        await apiRequest(`/api/school/assessments/${assessmentDetail.assessment.id}/submit`, { method: "POST" });
       }
       setAssessmentRefresh((previous) => previous + 1);
       setToast(submit ? "Marks submitted for administrator review." : "Marks saved as a draft.");
@@ -2482,7 +2170,7 @@ function App() {
     setAssessmentBusy(true);
     setAssessmentError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/assessments/${assessmentDetail.assessment.id}/review`, {
+      await apiRequest(`/api/school/assessments/${assessmentDetail.assessment.id}/review`, {
         method: "PATCH",
         body: JSON.stringify({ decision, note: reviewNote }),
       });
@@ -2501,7 +2189,7 @@ function App() {
     setSavingAssignment(true);
     setAssignmentError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/classes/${assignmentClassId}/teaching-assignments`, {
+      await apiRequest(`/api/school/classes/${assignmentClassId}/teaching-assignments`, {
         method: "PUT",
         body: JSON.stringify({
           subject: assignmentSubject,
@@ -2521,7 +2209,7 @@ function App() {
     if (!window.confirm(`Remove ${assignment.teacherEmail} from ${assignment.subject}, ${assignment.grade} ${assignment.section}?`)) return;
     setAssignmentError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/teaching-assignments/${assignment.id}`, { method: "DELETE" });
+      await apiRequest(`/api/school/teaching-assignments/${assignment.id}`, { method: "DELETE" });
       setAssignmentRefresh((previous) => previous + 1);
       setToast("Teacher assignment removed.");
     } catch (requestError) {
@@ -2535,7 +2223,7 @@ function App() {
     setFormMasterSavingClassId(classId);
     setFormMasterError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/form-masters`, {
+      await apiRequest(`/api/school/form-masters`, {
         method: "PUT",
         body: JSON.stringify({ classId, teacherUserId }),
       });
@@ -2553,7 +2241,7 @@ function App() {
     setFormMasterSavingClassId(assignment.classId);
     setFormMasterError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/form-masters/${assignment.classId}`, { method: "DELETE" });
+      await apiRequest(`/api/school/form-masters/${assignment.classId}`, { method: "DELETE" });
       setFormMasterRefresh((previous) => previous + 1);
       setToast("Form-master assignment removed.");
     } catch (requestError) {
@@ -2620,7 +2308,7 @@ function App() {
     setSchoolLogoSaving(true);
     setSchoolLogoError("");
     try {
-      const { logoData } = await apiRequest(`/api/schools/${school.id}/logo`, {
+      const { logoData } = await apiRequest(`/api/school/logo`, {
         method: "PUT",
         body: JSON.stringify({ logoData: schoolLogoFileData }),
       });
@@ -2641,7 +2329,7 @@ function App() {
     setSchoolLogoSaving(true);
     setSchoolLogoError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/logo`, { method: "DELETE" });
+      await apiRequest(`/api/school/logo`, { method: "DELETE" });
       setSchoolLogoData(null);
       setSchoolLogoFileData("");
       if (schoolLogoFileInputRef.current) schoolLogoFileInputRef.current.value = "";
@@ -2659,7 +2347,7 @@ function App() {
     setSignatureSaving(true);
     setSignatureError("");
     try {
-      const { signatureData } = await apiRequest(`/api/schools/${school.id}/my-signature`, {
+      const { signatureData } = await apiRequest(`/api/school/my-signature`, {
         method: "PUT",
         body: JSON.stringify({ signatureData: signatureFileData }),
       });
@@ -2679,7 +2367,7 @@ function App() {
     setSignatureSaving(true);
     setSignatureError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/my-signature`, { method: "DELETE" });
+      await apiRequest(`/api/school/my-signature`, { method: "DELETE" });
       setMySignature(null);
       setSignatureFileData("");
       setAssessmentRefresh((previous) => previous + 1);
@@ -2726,8 +2414,8 @@ function App() {
     setStudentError("");
     try {
       const path = editingStudentId
-        ? `/api/schools/${school.id}/students/${editingStudentId}`
-        : `/api/schools/${school.id}/students`;
+        ? `/api/school/students/${editingStudentId}`
+        : `/api/school/students`;
       await apiRequest(path, {
         method: editingStudentId ? "PUT" : "POST",
         body: JSON.stringify(studentForm),
@@ -2792,7 +2480,7 @@ function App() {
     setStudentImporting(true);
     setStudentImportError("");
     try {
-      const { importedCount } = await apiRequest(`/api/schools/${school.id}/students/import`, {
+      const { importedCount } = await apiRequest(`/api/school/students/import`, {
         method: "POST",
         body: requestBody,
       });
@@ -2814,7 +2502,7 @@ function App() {
   async function toggleStudentStatus(student) {
     setStudentError("");
     try {
-      await apiRequest(`/api/schools/${school.id}/students/${student.id}/status`, {
+      await apiRequest(`/api/school/students/${student.id}/status`, {
         method: "PATCH",
         body: JSON.stringify({ isActive: !student.isActive }),
       });
@@ -2833,7 +2521,7 @@ function App() {
     setInvitationUrl("");
     setInvitationEmailDelivery(null);
     try {
-      const payload = await apiRequest(`/api/schools/${school.id}/invitations`, {
+      const payload = await apiRequest(`/api/school/invitations`, {
         method: "POST",
         body: JSON.stringify({
           email: student.guardianEmail,
@@ -2845,7 +2533,7 @@ function App() {
         status: "unavailable",
         message: "Email delivery status is unavailable. Copy the activation link and send it manually.",
       };
-      setInvitationUrl(`${window.location.origin}${school.portalUrl || `/school/${school.slug}`}#invite=${encodeURIComponent(payload.invitation.token)}`);
+      setInvitationUrl(`${window.location.origin}/#invite=${encodeURIComponent(payload.invitation.token)}`);
       setInvitationLabel(`Parent portal access for ${student.firstName} ${student.lastName} · ${payload.invitation.email}`);
       setInvitationEmailDelivery(emailDelivery);
       setPage("access");
@@ -2876,7 +2564,7 @@ function App() {
     setInvitationError(null);
     try {
       const { invitation: renewed, emailDelivery } = await apiRequest(
-        `/api/schools/${school.id}/invitations/${invitation.id}/resend`,
+        `/api/school/invitations/${invitation.id}/resend`,
         { method: "POST" },
       );
       const delivery = emailDelivery || {
@@ -2885,7 +2573,7 @@ function App() {
       };
       const invitee = renewed.teacherName || invitation.inviteeName || invitation.email;
       setInvitationLabel(`${renewed.role === "teacher" ? "Teacher" : "Student"} activation for ${invitee} · ${renewed.email}`);
-      setInvitationUrl(`${window.location.origin}${school.portalUrl || `/school/${school.slug}`}#invite=${encodeURIComponent(renewed.token)}`);
+      setInvitationUrl(`${window.location.origin}/#invite=${encodeURIComponent(renewed.token)}`);
       setInvitationEmailDelivery(delivery);
       setInvitationRefresh((previous) => previous + 1);
       setToast(delivery.message);
@@ -2904,7 +2592,7 @@ function App() {
     setBusyInvitationId(invitation.id);
     setInvitationError(null);
     try {
-      await apiRequest(`/api/schools/${school.id}/invitations/${invitation.id}`, { method: "DELETE" });
+      await apiRequest(`/api/school/invitations/${invitation.id}`, { method: "DELETE" });
       setInvitationUrl("");
       setInvitationLabel("");
       setInvitationEmailDelivery(null);
@@ -2947,7 +2635,7 @@ function App() {
     });
   }
 
-  async function restoreSession({ schoolName = "", signInData = null, newAccount = false } = {}) {
+  async function restoreSession({ signInData = null, newAccount = false } = {}) {
     const result = await authClient.getSession();
     if (result.error) throw new Error(result.error.message || "Could not load your account.");
     let session = result.data?.session || null;
@@ -2965,11 +2653,6 @@ function App() {
     }
     if (!session?.user) throw new Error("Sign in to continue.");
     clearTeacherSession();
-    if (schoolName) {
-      setForm((previous) => ({ ...previous, name: schoolName }));
-      resetSchoolSetup();
-      setModalOpen(true);
-    }
     setAuthNotice("");
     setSession(session);
     if (newAccount) {
@@ -2991,9 +2674,7 @@ function App() {
       } finally {
         clearTeacherSession();
         setSession(null);
-        setSchools([]);
         setSchool(null);
-        setSchoolRouteError(false);
         setAuthNotice("");
       }
       return;
@@ -3002,9 +2683,7 @@ function App() {
       const result = await authClient.signOut();
       if (result.error) throw new Error(result.error.message || "Could not sign out.");
       setSession(null);
-      setSchools([]);
       setSchool(null);
-      setSchoolRouteError(false);
       setAuthNotice("");
     } catch (requestError) {
       setToast(requestError.message || "Could not sign out. Please try again.");
@@ -3020,7 +2699,7 @@ function App() {
     };
     const rows = [
       ["School", school.name],
-      ["School reference", school.slug || school.id],
+      ["School reference", school.id],
       ["Class", `${resultSheet.schoolClass.grade} ${resultSheet.schoolClass.section}`],
       ["Academic year", resultSheet.schoolClass.academicYear],
       ["Term", resultSheet.term],
@@ -3046,7 +2725,7 @@ function App() {
     const objectUrl = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
     link.href = objectUrl;
     const className = `${resultSheet.schoolClass.grade}-${resultSheet.schoolClass.section}`.replace(/[^a-z0-9-]+/gi, "-");
-    const schoolCode = (school.slug || school.id).replace(/[^a-z0-9-]+/gi, "-");
+    const schoolCode = school.id.replace(/[^a-z0-9-]+/gi, "-");
     link.download = `aster-${schoolCode}-result-sheet-${className}-${resultSheet.term.toLowerCase().replace(" ", "-")}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
@@ -3086,7 +2765,7 @@ function App() {
     if (notification.readAt) return;
 
     try {
-      await apiRequest(`/api/schools/${school.id}/notifications/${notification.id}/read`, { method: "POST" });
+      await apiRequest(`/api/school/notifications/${notification.id}/read`, { method: "POST" });
       setStudentNotifications((previous) => previous.map((item) => (
         item.id === notification.id ? { ...item, readAt: new Date().toISOString() } : item
       )));
@@ -3179,19 +2858,8 @@ function App() {
       </>
     );
   }
-  if (loadingSchools) {
-    return <PortalLoadingScreen title="Almost there" message="Loading your school workspace" detail="Gathering your school profiles and portal access." />;
-  }
-  if (schoolRouteError) {
-    return (
-      <main className="auth-shell">
-        <section className="auth-card">
-          <h1>School workspace unavailable</h1>
-          <p className="auth-description">This link is for a school workspace your verified account does not belong to. Ask that school’s administrator to invite you, or return to your own school.</p>
-          <a className="button button-primary" href="/">Go to my school</a>
-        </section>
-      </main>
-    );
+  if (loadingSchool) {
+    return <PortalLoadingScreen title="Almost there" message="Loading your school workspace" detail="Gathering your school profile and portal access." />;
   }
 
   return (
@@ -3200,22 +2868,12 @@ function App() {
       {sidebarOpen && <button className="sidebar-backdrop" type="button" aria-label="Close navigation menu" onClick={() => setSidebarOpen(false)} />}
       <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
         <a className="brand" href="#" aria-label="Aster home"><AsterLogoMark /><span className="brand-name">aster<span>.</span></span></a>
-        {schools.length ? <>
-          <label className="school-switcher">
-            <span className="school-avatar">{school?.name?.[0]?.toUpperCase() || "S"}</span>
-            <span className="school-switcher-copy"><strong>{school?.name || "Select a school"}</strong><small>{school?.schoolType || "Your school workspaces"}</small></span>
-            <span className="chevron" aria-hidden="true">⌄</span>
-            <select className="school-switcher-select" aria-label="Switch school workspace" value={school?.id || ""} onChange={(event) => switchSchool(event.target.value)}>
-              {schools.map((item) => <option key={item.id} value={item.id}>{item.name} · {portalData[item.role]?.label || item.role}</option>)}
-            </select>
-          </label>
-          <button className="school-create-link" type="button" onClick={showSetup}>＋ Add another school</button>
-        </> : platformAdmin ? <div className="school-switcher">
-          <span className="school-avatar">◈</span>
-          <span className="school-switcher-copy"><strong>Platform account</strong><small>No school profile linked</small></span>
-        </div> : <button className="school-switcher" type="button" onClick={showSetup} disabled={loadingSchools}>
+        {school ? <div className="school-switcher">
+          <span className="school-avatar">{school.name?.[0]?.toUpperCase() || "S"}</span>
+          <span className="school-switcher-copy"><strong>{school.name}</strong><small>{school.schoolType || "Your school"}</small></span>
+        </div> : <button className="school-switcher" type="button" onClick={showSetup} disabled={loadingSchool}>
           <span className="school-avatar">＋</span>
-          <span className="school-switcher-copy"><strong>{loadingSchools ? "Loading schools…" : "Set up your school"}</strong><small>Create your school profile</small></span><span className="chevron">⌄</span>
+          <span className="school-switcher-copy"><strong>{loadingSchool ? "Loading…" : "Set up your school"}</strong><small>Create your school profile</small></span><span className="chevron">⌄</span>
         </button>}
         {visibleNavigation.length > 0 && <>
           <div className="nav-label">WORKSPACE</div>
@@ -3233,14 +2891,6 @@ function App() {
             {visibleNavigation.slice(6).map(([id, label, icon]) => <button key={id} className={`nav-item ${page === id ? "active" : ""}`} type="button" onClick={() => { setPage(id); setSidebarOpen(false); }}><span className="nav-symbol">{icon}</span><span>{label}</span></button>)}
           </nav>
         </>}
-        {platformAdmin && <>
-          <div className="nav-label nav-label-lower">PLATFORM</div>
-          <nav className="main-nav" aria-label="Platform operations">
-            <button className={`nav-item ${page === "platform" ? "active" : ""}`} type="button" onClick={() => { setPage("platform"); setSidebarOpen(false); }}>
-              <span className="nav-symbol">◈</span><span>Platform operations</span>
-            </button>
-          </nav>
-        </>}
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-spark">✳</span><strong>A little help goes a long way.</strong><span>Visit the Aster help desk</span><button type="button" onClick={() => setToast("Aster Help Desk — support@aster.school")}>Get help ↗</button><button className="help-video" type="button" onClick={() => setExplainerOpen(true)}><span aria-hidden="true">▶</span> Watch how Aster works</button></div>
           <div className="user-profile"><span className="user-avatar">{userInitials}</span><span className="user-copy"><strong>{userName}</strong><small className="user-email">{verifiedEmail}</small><small>{accountRoleLabel}</small></span></div>
@@ -3253,7 +2903,7 @@ function App() {
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{page}</strong></div>
           <div className="topbar-actions">
             <button className="topbar-video" type="button" onClick={() => setExplainerOpen(true)}><span aria-hidden="true">▶</span> How it works</button>
-            <span className="role-select" aria-label={platformAdmin ? "Your platform role" : school ? "Your school role" : "Account status"}>{accountRoleLabel}</span>
+            <span className="role-select" aria-label={school ? "Your school role" : "Account status"}>{accountRoleLabel}</span>
             {role === "student"
               ? <div className="notification-menu-wrap">
                 <button
@@ -3294,13 +2944,13 @@ function App() {
             <button className="topbar-signout" type="button" aria-label={`Sign out ${userName}`} onClick={signOut}>Sign out</button>
           </div>
         </header>
-        <div key={page} className={`page-content page-view ${page === "classes" ? "curriculum-page" : page === "students" ? "students-page" : page === "teachers" ? "teachers-page" : page === "results" ? "results-page" : page === "attendance" ? "attendance-page" : page === "grading" ? "grading-page" : page === "platform" ? "platform-page" : ""}`}>
+        <div key={page} className={`page-content page-view ${page === "classes" ? "curriculum-page" : page === "students" ? "students-page" : page === "teachers" ? "teachers-page" : page === "results" ? "results-page" : page === "attendance" ? "attendance-page" : page === "grading" ? "grading-page" : ""}`}>
           <span className="route-sweep" aria-hidden="true" />
-          {!school && !(page === "platform" && platformAdmin) ? <section className="panel onboarding-panel"><span className="auth-kicker">WELCOME TO ASTER</span><h1>{platformAdmin ? "Platform owner access" : "No school profile linked"}</h1><p className="page-subtitle">{platformAdmin ? "Your platform workspace is ready. You can create schools from Platform operations when needed." : "Your account is not linked to a school workspace. Platform-owner access is available only to approved email addresses."}</p>{platformAccessError && <p className="form-error" role="alert">Could not check platform access: {platformAccessError}</p>}{platformAccess?.email === verifiedEmail && !platformAccess.isPlatformAdmin && <p className="field-hint" role="status">Platform-owner access has not been confirmed for this account. You can create a school profile later if you need one.</p>}{!platformAdmin && <button className="button button-primary" type="button" onClick={showSetup}>＋ Create school profile</button>}</section> : <>
+          {!school ? <section className="panel onboarding-panel"><span className="auth-kicker">WELCOME TO ASTER</span><h1>Set up your school</h1><p className="page-subtitle">No school profile exists yet. The first administrator to sign in creates the school once; everyone else joins by invitation.</p><button className="button button-primary" type="button" onClick={showSetup}>＋ Set up your school</button></section> : <>
           <section className="welcome-row">
-            <div><div className="eyebrow"><span className="live-dot" /> {currentDateLabel} <span className="eyebrow-divider">·</span> {page === "platform" ? "PLATFORM OPERATIONS" : "SCHOOL WORKSPACE"}</div><h1>{page === "platform" ? "Platform operations" : page === "overview" ? role === "admin" ? `Good morning, ${userName}` : current.title : page === "results" ? role === "student" ? "Results, at a glance" : role === "parent" ? "Your children’s results" : "Result sheet & assessments" : page === "attendance" ? "Daily attendance" : page === "calendar" ? "Academic calendar" : page === "profile" ? "Your school, your story." : page === "classes" ? "Classes & subjects" : page === "grading" ? "Grading rules" : page === "students" ? "Student register" : `${page[0].toUpperCase()}${page.slice(1)}`} <span className="wave">✳</span></h1><p className="page-subtitle">{page === "platform" ? "Monitor aggregate school activity across Aster without opening individual student records." : page === "overview" ? current.subtitle : page === "results" && role === "student" ? "View only the term results your school has published for your linked student record." : page === "results" && role === "parent" ? "View only published reports for children linked to your verified parent account." : page === "results" && role !== "student" && role !== "parent" ? role === "admin" ? "Calculate term percentages from approved marks, publish frozen result sheets, and review submissions." : "View calculated results and enter marks for your assigned classes." : page === "attendance" ? "Record and review daily attendance for your active class roster." : page === "calendar" ? "Set up academic sessions, term dates, and the current school term." : page === "classes" ? "Configure subjects and organise your classes." : page === "grading" ? "Set the grade bands and class-position rules used for new result publications." : page === "students" ? "Enrol students and keep their school records up to date." : `Keep your ${page} organised for the term ahead.`}</p></div>
+            <div><div className="eyebrow"><span className="live-dot" /> {currentDateLabel} <span className="eyebrow-divider">·</span> SCHOOL WORKSPACE</div><h1>{page === "overview" ? role === "admin" ? `Good morning, ${userName}` : current.title : page === "results" ? role === "student" ? "Results, at a glance" : role === "parent" ? "Your children’s results" : "Result sheet & assessments" : page === "attendance" ? "Daily attendance" : page === "calendar" ? "Academic calendar" : page === "profile" ? "Your school, your story." : page === "classes" ? "Classes & subjects" : page === "grading" ? "Grading rules" : page === "students" ? "Student register" : `${page[0].toUpperCase()}${page.slice(1)}`} <span className="wave">✳</span></h1><p className="page-subtitle">{page === "overview" ? current.subtitle : page === "results" && role === "student" ? "View only the term results your school has published for your linked student record." : page === "results" && role === "parent" ? "View only published reports for children linked to your verified parent account." : page === "results" && role !== "student" && role !== "parent" ? role === "admin" ? "Calculate term percentages from approved marks, publish frozen result sheets, and review submissions." : "View calculated results and enter marks for your assigned classes." : page === "attendance" ? "Record and review daily attendance for your active class roster." : page === "calendar" ? "Set up academic sessions, term dates, and the current school term." : page === "classes" ? "Configure subjects and organise your classes." : page === "grading" ? "Set the grade bands and class-position rules used for new result publications." : page === "students" ? "Enrol students and keep their school records up to date." : `Keep your ${page} organised for the term ahead.`}</p></div>
             {page === "overview" && <HeroScene />}
-            {page !== "platform" && page !== "classes" && page !== "students" && page !== "teachers" && page !== "results" && page !== "attendance" && page !== "calendar" && page !== "grading" && !(page === "overview" && role === "parent") && <div className="welcome-actions"><button className="button button-secondary" type="button" onClick={async () => { try { await navigator.clipboard.writeText(`${window.location.origin}${school.portalUrl || `/school/${school.slug}`}`); setToast("Your school workspace link has been copied. Only invited school members can access it."); } catch { setToast("Could not copy the school link. Please try again."); } }}>↗ Copy school workspace link</button><button className="button button-primary" type="button" onClick={() => page === "profile" ? showSetup() : page === "access" ? document.getElementById("inviteEmail")?.focus() : setPage(role === "admin" ? "students" : "results")}>＋ {page === "access" ? "Invite a member" : role === "teacher" ? "Enter marks" : ["student", "parent"].includes(role) ? role === "parent" ? "View child results" : "View my results" : "Add a student"}</button></div>}
+            {page !== "classes" && page !== "students" && page !== "teachers" && page !== "results" && page !== "attendance" && page !== "calendar" && page !== "grading" && !(page === "overview" && role === "parent") && <div className="welcome-actions"><button className="button button-secondary" type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin); setToast("Your school workspace link has been copied. Only invited school members can access it."); } catch { setToast("Could not copy the school link. Please try again."); } }}>↗ Copy school workspace link</button><button className="button button-primary" type="button" onClick={() => page === "access" ? document.getElementById("inviteEmail")?.focus() : setPage(role === "admin" ? "students" : "results")}>＋ {page === "access" ? "Invite a member" : role === "teacher" ? "Enter marks" : ["student", "parent"].includes(role) ? role === "parent" ? "View child results" : "View my results" : "Add a student"}</button></div>}
           </section>
 
           {page === "calendar" && role === "admin" && <section className="panel academic-calendar-panel">
@@ -3480,108 +3130,6 @@ function App() {
                 {schoolLogoForCurrentSchool && <button className="button button-secondary" type="button" onClick={removeSchoolLogoUpload} disabled={schoolLogoSaving}>{schoolLogoSaving ? "Saving…" : "Remove logo"}</button>}
               </div>
             </form>
-          </section>}
-
-          {page === "platform" && platformAdmin && <section className="platform-overview">
-            <section className="panel platform-summary-panel">
-              <div className="panel-heading"><div><h2>School network</h2><p>Aggregate operational counts across all Aster schools.</p></div><div className="platform-summary-actions"><button className="button button-primary button-small" type="button" onClick={showSetup}>＋ Add school</button><button className="button button-secondary button-small" type="button" onClick={() => { setPlatformBillingDrafts({}); setPlatformBillingFeedback({}); setPlatformSchoolStatusFeedback({}); setPlatformRefresh((previous) => previous + 1); }} disabled={loadingPlatformOverview || platformSchoolActionBusy}>Refresh</button></div></div>
-              {platformOverviewError && <p className="form-error" role="alert">{platformOverviewError}</p>}
-              {loadingPlatformOverview && <LoadingMessage>Loading platform overview…</LoadingMessage>}
-              {!loadingPlatformOverview && platformOverviewForUser && <>
-                <section className="stats-grid" aria-label="Platform summary">
-                  {[
-                    ["Schools", platformOverviewForUser.summary.schoolCount, "Registered workspaces", "▦"],
-                    ["Active students", platformOverviewForUser.summary.activeStudentCount, "Across all schools", "♧"],
-                    ["Teacher memberships", platformOverviewForUser.summary.teacherMembershipCount, "Across all schools", "♙"],
-                    ["Classes", platformOverviewForUser.summary.classCount, "Across all schools", "▤"],
-                  ].map(([label, value, detail, icon], index) => <article className="stat-card" key={label}>
-                    <div className="stat-top"><span className="stat-label">{label}</span><span className={`stat-icon ${["student-stat-icon", "teacher-stat-icon", "average-stat-icon", "review-stat-icon"][index]}`}>{icon}</span></div>
-                    <div className="stat-number">{Number(value).toLocaleString("en-NG")}</div><div className="stat-foot"><span>{detail}</span></div>
-                  </article>)}
-                </section>
-                <div className="platform-directory-heading">
-                  <div><h3>School directory</h3><p>Showing {platformDirectoryFirstRow.toLocaleString("en-NG")}–{platformDirectoryLastRow.toLocaleString("en-NG")} of {platformDirectory?.totalCount.toLocaleString("en-NG")} {platformSchoolSearch ? "matching " : ""}schools; {platformOverviewForUser.summary.schoolCount.toLocaleString("en-NG")} registered. New schools remain pending until you decide.</p></div>
-                  <form className="platform-school-search" onSubmit={(event) => { event.preventDefault(); setPlatformSchoolSearch(platformSchoolSearchDraft.trim()); setPlatformSchoolPage(1); }}>
-                    <label className="platform-school-search-field"><span>Find a school</span><input className="text-input" type="search" value={platformSchoolSearchDraft} maxLength={100} placeholder="Name, type, or country" onChange={(event) => setPlatformSchoolSearchDraft(event.target.value)} /></label>
-                    <button className="button button-secondary button-small" type="submit" disabled={loadingPlatformOverview || platformSchoolActionBusy}>Search</button>
-                    {(platformSchoolSearch || platformSchoolSearchDraft) && <button className="button button-secondary button-small" type="button" onClick={() => { setPlatformSchoolSearchDraft(""); setPlatformSchoolSearch(""); setPlatformSchoolPage(1); }}>Clear</button>}
-                  </form>
-                </div>
-                {platformOverviewForUser.schools.length === 0
-                  ? <p className="empty-search">{platformSchoolSearch ? "No schools match that search. Try another name, type, or country." : "No school workspaces have been created yet."}</p>
-                  : <div className="table-scroll"><table className="platform-directory-table"><thead><tr><th>SCHOOL</th><th>COUNTRY</th><th>TYPE</th><th>STUDENTS / PRICING BAND</th><th>TEACHERS</th><th>CLASSES</th><th>ADMINS</th><th>CREATED</th><th>BILLING DECISION</th><th>SCHOOL ACCESS</th></tr></thead><tbody>
-                  {platformOverviewForUser.schools.map((schoolRow) => {
-                    const billingDraft = platformBillingDrafts[schoolRow.id] || {
-                      billingStatus: schoolRow.billingStatus || "pending",
-                      planId: schoolRow.planId || "",
-                    };
-                    const pricingTier = getPricingTierForActiveStudents(schoolRow.studentCount);
-                    const billingFeedback = platformBillingFeedback[schoolRow.id];
-                    const schoolStatusFeedback = platformSchoolStatusFeedback[schoolRow.id];
-                    const isArchived = Boolean(schoolRow.archivedAt);
-                    return <tr key={schoolRow.id}>
-                      <td><strong>{schoolRow.name}</strong></td><td>{schoolRow.country}</td><td>{schoolRow.schoolType}</td><td><strong>{schoolRow.studentCount.toLocaleString("en-NG")}</strong><small className="platform-student-pricing-band">{pricingTier?.name || "Unassigned pricing band"}</small></td><td>{schoolRow.teacherCount.toLocaleString("en-NG")}</td><td>{schoolRow.classCount.toLocaleString("en-NG")}</td><td>{schoolRow.administratorCount.toLocaleString("en-NG")}</td><td>{new Date(schoolRow.createdAt).toLocaleDateString("en-NG")}</td>
-                      <td>
-                        <div className="platform-billing-controls">
-                          <label className="platform-billing-field"><span>Status</span><select className="text-input" value={billingDraft.billingStatus} disabled={platformSchoolActionBusy} onChange={(event) => updatePlatformBillingDraft(schoolRow, "billingStatus", event.target.value)}>
-                            <option value="pending">Pending decision</option>
-                            <option value="exempt">Exempt / free</option>
-                            <option value="paid">Billable plan</option>
-                          </select></label>
-                          <label className="platform-billing-field"><span>Plan</span><select className="text-input" value={billingDraft.planId} disabled={billingDraft.billingStatus !== "paid" || platformSchoolActionBusy} onChange={(event) => updatePlatformBillingDraft(schoolRow, "planId", event.target.value)}>
-                            <option value="">Select a plan</option>
-                            {billablePlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.minActiveStudents.toLocaleString("en-NG")}{plan.maxActiveStudents == null ? "+" : `–${plan.maxActiveStudents.toLocaleString("en-NG")}`} students · {typeof plan.monthlyPrice === "number" ? `₦${plan.monthlyPrice.toLocaleString("en-NG")}/mo` : "Custom pricing"}</option>)}
-                          </select></label>
-                          <button className="button button-secondary button-small" type="button" onClick={() => savePlatformBillingDecision(schoolRow)} disabled={platformSchoolActionBusy}>
-                            {platformBillingSaving === schoolRow.id ? "Saving…" : "Save decision"}
-                          </button>
-                          {billingFeedback && <small className={billingFeedback.error ? "platform-billing-feedback form-error" : "platform-billing-feedback"} role={billingFeedback.error ? "alert" : "status"}>{billingFeedback.message}</small>}
-                        </div>
-                      </td>
-                      <td><div className="platform-school-status-controls">
-                        <span className={isArchived ? "platform-school-status archived" : "platform-school-status active"}>{isArchived ? "Archived" : "Active"}</span>
-                        <button className="button button-secondary button-small" type="button" onClick={() => setPlatformSchoolArchived(schoolRow, !isArchived)} disabled={platformSchoolActionBusy}>
-                          {platformSchoolStatusSaving === schoolRow.id ? "Saving…" : isArchived ? "Restore" : "Archive"}
-                        </button>
-                        {schoolStatusFeedback && <small className={schoolStatusFeedback.error ? "platform-school-status-feedback form-error" : "platform-school-status-feedback"} role={schoolStatusFeedback.error ? "alert" : "status"}>{schoolStatusFeedback.message}</small>}
-                      </div></td>
-                    </tr>;
-                  })}
-                </tbody></table></div>}
-                {platformDirectoryPageCount > 1 && <nav className="platform-directory-pagination" aria-label="School directory pages">
-                  <span>Page {platformDirectory?.page.toLocaleString("en-NG")} of {platformDirectoryPageCount.toLocaleString("en-NG")}</span>
-                  <div>
-                    <button className="button button-secondary button-small" type="button" onClick={() => setPlatformSchoolPage((currentPage) => currentPage - 1)} disabled={loadingPlatformOverview || platformSchoolActionBusy || platformDirectory?.page <= 1}>Previous</button>
-                    <button className="button button-secondary button-small" type="button" onClick={() => setPlatformSchoolPage((currentPage) => currentPage + 1)} disabled={loadingPlatformOverview || platformSchoolActionBusy || platformDirectory?.page >= platformDirectoryPageCount}>Next</button>
-                  </div>
-                </nav>}
-              </>}
-              {!loadingPlatformOverview && !platformOverviewError && !platformOverviewForUser && <p className="empty-search">Platform operations are unavailable. Refresh to try again.</p>}
-            </section>
-            <section className="panel platform-pricing-panel">
-              <div className="panel-heading"><div><h2>School pricing</h2><p>Free for the first 500 active students; paid tiers apply above that.</p></div></div>
-              <p className="platform-billing-notice" role="status">Pricing policy only: enrollment remains open, and no payment or automatic student-cap enforcement is active yet.</p>
-              <div className="platform-pricing-grid">
-                <article className="platform-plan-card platform-plan-card-free">
-                  <span className="platform-plan-name">{freePlan.name}</span>
-                  <strong className="platform-plan-price">₦0<small> / month</small></strong>
-                  <span className="platform-plan-cap">Up to {freePlan.maxActiveStudents.toLocaleString("en-NG")} active students</span>
-                  <div className="platform-plan-annual"><span>Annual</span><strong>₦0 / year</strong><small>No charge</small></div>
-                </article>
-                {subscriptionPlans.map((plan) => <article className="platform-plan-card" key={plan.id}>
-                  <span className="platform-plan-name">{plan.name}</span>
-                  <strong className="platform-plan-price">₦{plan.monthlyPrice.toLocaleString("en-NG")}<small> / month</small></strong>
-                  <span className="platform-plan-cap">{plan.minActiveStudents.toLocaleString("en-NG")}–{plan.maxActiveStudents.toLocaleString("en-NG")} active students</span>
-                  <div className="platform-plan-annual"><span>Annual</span><strong>₦{plan.annualPrice.toLocaleString("en-NG")} / year</strong><small>10% discount</small></div>
-                </article>)}
-                <article className="platform-plan-card">
-                  <span className="platform-plan-name">{customQuotePlan.name}</span>
-                  <strong className="platform-plan-price">Contact us</strong>
-                  <span className="platform-plan-cap">{customQuotePlan.minActiveStudents.toLocaleString("en-NG")}+ active students</span>
-                </article>
-              </div>
-              <p className="field-hint">All plans include Aster’s current school workflows. Prices are per school, in Nigerian naira; annual paid plans include a 10% discount.</p>
-            </section>
           </section>}
 
           {page === "attendance" && <section className="panel attendance-panel">
@@ -3811,7 +3359,7 @@ function App() {
                 <div className="result-sheet-actions">{role === "admin" && <>{resultSheet?.published && <button className="button button-secondary button-small" type="button" onClick={printClassReportCards} disabled={printingClassReports || !classReportGroups.length || schoolLogoLoading}>Print report cards</button>}<button className="button button-primary button-small" type="button" onClick={publishResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.some((row) => row.percentage != null) || Boolean(resultSheet?.published)}>{resultSheet?.published ? "Published" : "Publish results"}</button></>}<button className="button button-secondary button-small" type="button" onClick={printResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.length || schoolLogoLoading}>Print</button><button className="button button-secondary button-small" type="button" onClick={exportResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.length}>Export CSV</button></div>
               </div>
               {schoolLogoError && <p className="form-error" role="alert">{schoolLogoError}</p>}
-              {resultSheet?.schoolClass && <div className="result-sheet-print-heading"><div className="result-sheet-print-brand">{schoolLogoForCurrentSchool && <img src={schoolLogoForCurrentSchool} alt={`${school.name} logo`} />}<strong>{school.name}</strong></div><span>School ref: {school.slug || school.id}</span><span>{resultSheet.schoolClass.grade} {resultSheet.schoolClass.section} · {resultSheet.schoolClass.academicYear} · {resultSheet.term}</span><small>{resultSheet.published ? `Published result snapshot · ${new Date(resultSheet.published.publishedAt).toLocaleDateString("en-NG")}` : "Calculated from administrator-approved assessments only"}</small></div>}
+              {resultSheet?.schoolClass && <div className="result-sheet-print-heading"><div className="result-sheet-print-brand">{schoolLogoForCurrentSchool && <img src={schoolLogoForCurrentSchool} alt={`${school.name} logo`} />}<strong>{school.name}</strong></div><span>School ref: {school.id}</span><span>{resultSheet.schoolClass.grade} {resultSheet.schoolClass.section} · {resultSheet.schoolClass.academicYear} · {resultSheet.term}</span><small>{resultSheet.published ? `Published result snapshot · ${new Date(resultSheet.published.publishedAt).toLocaleDateString("en-NG")}` : "Calculated from administrator-approved assessments only"}</small></div>}
               <div className="result-sheet-filters">
                 <label><span>Class</span><select className="text-input" value={resultSheetClassId} onChange={(event) => setResultSheetClassId(event.target.value)} disabled={loadingClasses || !schoolClasses.length}><option value="">Select a class</option>{schoolClasses.map((item) => <option key={item.id} value={item.id}>{item.grade} {item.section} · {item.academicYear}</option>)}</select></label>
                 <label><span>Term</span><select className="text-input" value={resultSheetTerm} onChange={(event) => setResultSheetTerm(event.target.value)}><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></label>

@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import AsterLogoMark from "./AsterLogo.jsx";
-import { pendingSchoolNameKey } from "./auth.js";
 
 function PasswordEye({ revealed }) {
   return (
@@ -89,8 +88,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
   const [mode, setMode] = useState(initialMode);
   const [recovery, setRecovery] = useState(resetToken ? "reset" : "");
   const [name, setName] = useState("");
-  const [schoolName, setSchoolName] = useState("");
-  const [pendingSchoolSetup, setPendingSchoolSetup] = useState(false);
   const [pendingWelcomeEmail, setPendingWelcomeEmail] = useState("");
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
@@ -138,19 +135,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
     }
 
     const registeringAccount = mode === "sign-up" && !hasInvitation;
-    const schoolNameForSetup = schoolName.trim();
-    if (registeringAccount && schoolNameForSetup && schoolNameForSetup.length < 2) {
-      setError("Enter at least two characters for your school name, or leave it blank.");
-      return;
-    }
-    if (registeringAccount && !schoolNameForSetup) {
-      try {
-        window.sessionStorage.removeItem(pendingSchoolNameKey);
-      } catch {
-        setError("Could not clear a previously saved school name. Please enable session storage and try again.");
-        return;
-      }
-    }
     setPending(true);
     setError("");
     setMessage("");
@@ -158,34 +142,21 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
       if (!authClient) {
         throw new Error("Email sign-in and school registration are unavailable because Neon Auth is not configured.");
       }
-      let schoolNameSaved = true;
       const loginEmail = email.trim();
       const result = mode === "sign-up"
         ? await authClient.signUp.email({ name: name.trim(), email: loginEmail, password })
         : await authClient.signIn.email({ email: loginEmail, password });
       if (result.error) throw new Error(result.error.message || "Authentication failed.");
 
-      if (registeringAccount) setPendingSchoolSetup(Boolean(schoolNameForSetup));
       if (registeringAccount) setPendingWelcomeEmail(email.trim().toLowerCase());
-      if (schoolNameForSetup) {
-        try {
-          window.sessionStorage.setItem(pendingSchoolNameKey, schoolNameForSetup);
-        } catch {
-          schoolNameSaved = false;
-        }
-      }
 
       if (mode === "sign-up" && result.data?.user?.emailVerified !== true) {
         setVerifyingEmail(true);
-        setMessage(`Enter the verification code sent to your email before continuing.${schoolNameForSetup && !schoolNameSaved ? " Keep this page open so we can carry your school name into setup." : ""}`);
+        setMessage("Enter the verification code sent to your email before continuing.");
         return;
       }
       const newAccount = registeringAccount || pendingWelcomeEmail === email.trim().toLowerCase();
-      await onAuthenticated({
-        schoolName: registeringAccount || pendingSchoolSetup ? schoolNameForSetup : "",
-        newAccount,
-        signInData: result.data,
-      });
+      await onAuthenticated({ newAccount, signInData: result.data });
     } catch (requestError) {
       setError(requestError.message || "We couldn’t complete that request. Please try again.");
     } finally {
@@ -204,7 +175,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
       const session = await authClient.getSession();
       if (session.data?.session?.user?.emailVerified) {
         await onAuthenticated({
-          schoolName: pendingSchoolSetup && !hasInvitation ? schoolName.trim() : "",
           newAccount: pendingWelcomeEmail === email.trim().toLowerCase(),
           signInData: session.data?.session,
         });
@@ -306,7 +276,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
                 : mode === "sign-up"
                   ? hasInvitation
                     ? "Create your account with the email that received your school invitation, then activate your access with a private password."
-                    : "Create your account with your email and a private password; school setup is optional. After email verification, we’ll send your account reference and sign-in instructions."
+                    : "Create your account with your email and a private password. After email verification, we’ll send your account reference and sign-in instructions. The first administrator sets up the school; everyone else joins by invitation."
                   : "Sign in with your email, or use the permanent teacher ID and password assigned by your school administrator."}
         </p>
         {!authClient && <p className="auth-message" role="status">Email sign-in and school registration are unavailable. Teachers can still sign in with their assigned ID and password.</p>}
@@ -346,10 +316,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
           </form>
         ) : (
           <form className="auth-form" onSubmit={submit}>
-            {mode === "sign-up" && authClient && !hasInvitation && <>
-              <label className="field-label" htmlFor="authSchoolName">School name (optional)</label>
-              <input className="text-input" id="authSchoolName" autoComplete="organization" minLength={2} maxLength={120} value={schoolName} onChange={(event) => setSchoolName(event.target.value)} placeholder="e.g. Harborview Academy" />
-            </>}
             {mode === "sign-up" && authClient && <>
               <label className="field-label" htmlFor="authName">Your name</label>
               <input className="text-input" id="authName" autoComplete="name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
