@@ -94,7 +94,7 @@ const assessmentDueDateInfo = (dueDate) => {
 };
 const localMonthStartInputValue = () => `${localDateInputValue().slice(0, 7)}-01`;
 const accessOptions = [
-  ["invite", "Invite-only portals", "Only verified people invited by a school administrator can join."],
+  ["invite", "School-issued access", "Only people given a school ID and password by a school administrator can join."],
 ];
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
@@ -387,7 +387,6 @@ function LoadingMessage({ children, className = "" }) {
 function App() {
   const [session, setSession] = useState(null);
   const [demoOpen, setDemoOpen] = useState(() => window.location.pathname === "/demo");
-  const [authMode, setAuthMode] = useState("sign-in");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [authNotice, setAuthNotice] = useState(() => {
@@ -411,14 +410,7 @@ function App() {
   const [error, setError] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviting, setInviting] = useState(false);
-  const [invitationUrl, setInvitationUrl] = useState("");
-  const [invitationLabel, setInvitationLabel] = useState("");
-  const [invitationEmailDelivery, setInvitationEmailDelivery] = useState(null);
-  const [invitationData, setInvitationData] = useState(null);
-  const [loadingInvitations, setLoadingInvitations] = useState(false);
-  const [invitationError, setInvitationError] = useState(null);
-  const [invitationRefresh, setInvitationRefresh] = useState(0);
-  const [busyInvitationId, setBusyInvitationId] = useState("");
+  const [portalCredential, setPortalCredential] = useState(null);
   const [selectedGrade, setSelectedGrade] = useState(curriculumGrades.primary[0]);
   const [educationalLevels, setEducationalLevels] = useState([]);
   const [draftEducationalLevelCodes, setDraftEducationalLevelCodes] = useState([]);
@@ -582,7 +574,7 @@ function App() {
   const accountRoleLabel = school ? portalData[role].label : "No school profile";
   const current = portalData[role];
   const visibleNavigation = school
-    ? navigation.filter(([id]) => role === "admin" || (role === "teacher" && ["overview", "results", "attendance", "classes"].includes(id)) || (["student", "parent"].includes(role) && ["overview", "results"].includes(id)))
+    ? navigation.filter(([id]) => role === "admin" || (role === "teacher" && ["overview", "results", "attendance", "students", "classes"].includes(id)) || (["student", "parent"].includes(role) && ["overview", "results"].includes(id)))
     : [];
   const activeEducationalLevels = educationalLevels.filter((level) => level.active);
   const activeGradeOptions = activeEducationalLevels.flatMap((level) => level.grades);
@@ -645,13 +637,6 @@ function App() {
     ? dashboardError.message
     : "";
   const dashboardPending = dashboardLoading || (!dashboardForCurrentSchool && !dashboardErrorForCurrentSchool);
-  const invitationsForCurrentSchool = invitationData && invitationData.schoolId === school?.id
-    ? invitationData.invitations
-    : null;
-  const invitationErrorForCurrentSchool = invitationError && invitationError.schoolId === school?.id
-    ? invitationError.message
-    : "";
-  const invitationsPending = loadingInvitations || (!invitationsForCurrentSchool && !invitationErrorForCurrentSchool);
   const selectedParentStudent = studentResultData?.children?.find((child) => child.studentId === selectedParentStudentId) || null;
   const availableStudentSheets = role === "parent"
     ? selectedParentStudent?.sheets || []
@@ -890,20 +875,6 @@ function App() {
     }
     setLoadingSchool(true);
     async function loadSchool() {
-      const inviteToken = new URLSearchParams(window.location.hash.slice(1)).get("invite");
-      if (inviteToken) {
-        try {
-          await apiRequest("/api/invitations/accept", {
-            method: "POST",
-            body: JSON.stringify({ token: inviteToken }),
-          });
-          setToast("Invitation accepted. Your school access is ready.");
-        } catch (requestError) {
-          setToast(requestError.message);
-        } finally {
-          window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-        }
-      }
       const payload = await apiRequest("/api/school");
       if (!active) return;
       setSchool(payload.school ? { ...payload.school, role: payload.role } : null);
@@ -944,33 +915,6 @@ function App() {
       });
     return () => { active = false; };
   }, [school?.id, role, page, assessmentRefresh, studentRefresh, classRefresh, assignmentRefresh, dashboardRefresh]);
-
-  useEffect(() => {
-    let active = true;
-    if (!school?.id || role !== "admin" || page !== "access") {
-      setLoadingInvitations(false);
-      return () => { active = false; };
-    }
-
-    setLoadingInvitations(true);
-    setInvitationError(null);
-    apiRequest(`/api/school/invitations`)
-      .then(({ invitations }) => {
-        if (active) setInvitationData({ schoolId: school.id, invitations });
-      })
-      .catch((requestError) => {
-        if (!active) return;
-        setInvitationData(null);
-        setInvitationError({
-          schoolId: school.id,
-          message: requestError.message || "Could not load school invitations.",
-        });
-      })
-      .finally(() => {
-        if (active) setLoadingInvitations(false);
-      });
-    return () => { active = false; };
-  }, [school?.id, role, page, invitationRefresh]);
 
   useEffect(() => {
     let active = true;
@@ -1679,39 +1623,28 @@ function App() {
     }
   }
 
-  async function inviteStudent(student) {
-    if (!school || student.portalEmail) return;
-    const email = window.prompt(
-      `Enter the verified student or authorised guardian email for ${student.firstName} ${student.lastName}.`,
-      student.guardianEmail || "",
-    );
-    if (email === null) return;
-    if (!email.trim()) {
-      setStudentError("Enter an email address to create student portal access.");
-      return;
-    }
-
+  async function registerStudentAccess(student) {
+    if (!school || student.isPortalLinked) return;
+    const name = `${student.firstName} ${student.lastName}`.trim();
     setLinkingStudentId(student.id);
     setStudentError("");
     setError("");
-    setInvitationUrl("");
-    setInvitationEmailDelivery(null);
+    setPortalCredential(null);
     try {
-      const payload = await apiRequest(`/api/school/invitations`, {
+      const payload = await apiRequest(`/api/school/teacher-credentials`, {
         method: "POST",
-        body: JSON.stringify({ email, role: "student", studentId: student.id }),
+        body: JSON.stringify({ role: "student", name, studentId: student.id }),
       });
-      const emailDelivery = payload.emailDelivery || {
-        status: "unavailable",
-        message: "Email delivery status is unavailable. Copy the activation link and send it manually.",
-      };
-      setInvitationUrl(`${window.location.origin}/#invite=${encodeURIComponent(payload.invitation.token)}`);
-      setInvitationLabel(`Student portal access for ${student.firstName} ${student.lastName} · ${payload.invitation.email}`);
-      setInvitationEmailDelivery(emailDelivery);
+      setPortalCredential({
+        title: `Student portal access · ${name}`,
+        role: "student",
+        ...payload.credential,
+      });
+      setStudentRefresh((previous) => previous + 1);
       setPage("access");
-      setToast(emailDelivery.message);
+      setToast("Student school ID and password issued. Share them directly and privately with the student.");
     } catch (requestError) {
-      setStudentError(requestError.message || "Could not create student portal access.");
+      setStudentError(requestError.message || "Could not issue student portal access.");
     } finally {
       setLinkingStudentId("");
     }
@@ -2514,97 +2447,45 @@ function App() {
     }
   }
 
-  async function inviteParent(student) {
-    if (!school || !student.guardianEmail || student.isParentPortalLinked || student.parentInvitationPending) return;
+  async function registerParentAccess(student) {
+    if (!school || student.isParentPortalLinked) return;
     setLinkingStudentId(student.id);
     setStudentError("");
-    setInvitationUrl("");
-    setInvitationEmailDelivery(null);
+    setPortalCredential(null);
     try {
-      const payload = await apiRequest(`/api/school/invitations`, {
+      const payload = await apiRequest(`/api/school/teacher-credentials`, {
         method: "POST",
         body: JSON.stringify({
-          email: student.guardianEmail,
           role: "parent",
+          name: student.guardianEmail || `Guardian of ${student.firstName} ${student.lastName}`.trim(),
           studentId: student.id,
         }),
       });
-      const emailDelivery = payload.emailDelivery || {
-        status: "unavailable",
-        message: "Email delivery status is unavailable. Copy the activation link and send it manually.",
-      };
-      setInvitationUrl(`${window.location.origin}/#invite=${encodeURIComponent(payload.invitation.token)}`);
-      setInvitationLabel(`Parent portal access for ${student.firstName} ${student.lastName} · ${payload.invitation.email}`);
-      setInvitationEmailDelivery(emailDelivery);
+      setPortalCredential({
+        title: `Guardian portal access · ${student.firstName} ${student.lastName}`,
+        role: "parent",
+        ...payload.credential,
+      });
+      setStudentRefresh((previous) => previous + 1);
       setPage("access");
-      setToast(emailDelivery.message);
+      setToast("Guardian school ID and password issued. Share them directly and privately with the guardian.");
     } catch (requestError) {
-      setStudentError(requestError.message || "Could not create parent portal access.");
+      setStudentError(requestError.message || "Could not issue guardian portal access.");
     } finally {
       setLinkingStudentId("");
     }
   }
 
-  async function copyInvitation() {
+  async function copyPortalCredential() {
+    if (!portalCredential) return;
+    const roleLabel = portalCredential.role === "student" ? "Student" : portalCredential.role === "parent" ? "Guardian" : "Teacher";
     try {
-      await navigator.clipboard.writeText(invitationUrl);
-      setToast(invitationEmailDelivery?.status === "sent"
-        ? "Invitation link copied as a backup."
-        : "Invitation link copied. Send it to the invited email address.");
-    } catch {
-      setToast(invitationEmailDelivery?.status === "sent"
-        ? "The invitation was emailed. You can copy the link from the field as a backup."
-        : "Copy the invitation link from the field and send it to the invited email address.");
-    }
-  }
-
-  async function renewInvitation(invitation) {
-    if (!school || !window.confirm(`Create a fresh seven-day link for ${invitation.email}? Any previous activation link for this invitation will stop working.`)) return;
-    setBusyInvitationId(invitation.id);
-    setInvitationError(null);
-    try {
-      const { invitation: renewed, emailDelivery } = await apiRequest(
-        `/api/school/invitations/${invitation.id}/resend`,
-        { method: "POST" },
+      await navigator.clipboard.writeText(
+        `${roleLabel}: ${portalCredential.teacherName}\nSchool ID: ${portalCredential.teacherCode}\nPassword: ${portalCredential.teacherPassword}`,
       );
-      const delivery = emailDelivery || {
-        status: "unavailable",
-        message: "Email delivery status is unavailable. Copy the new activation link and send it manually.",
-      };
-      const invitee = renewed.teacherName || invitation.inviteeName || invitation.email;
-      setInvitationLabel(`${renewed.role === "teacher" ? "Teacher" : "Student"} activation for ${invitee} · ${renewed.email}`);
-      setInvitationUrl(`${window.location.origin}/#invite=${encodeURIComponent(renewed.token)}`);
-      setInvitationEmailDelivery(delivery);
-      setInvitationRefresh((previous) => previous + 1);
-      setToast(delivery.message);
-    } catch (requestError) {
-      setInvitationError({
-        schoolId: school.id,
-        message: requestError.message || "Could not create a replacement invitation link.",
-      });
-    } finally {
-      setBusyInvitationId("");
-    }
-  }
-
-  async function revokeInvitation(invitation) {
-    if (!school || !window.confirm(`Revoke the invitation for ${invitation.email}? Its activation link will stop working.`)) return;
-    setBusyInvitationId(invitation.id);
-    setInvitationError(null);
-    try {
-      await apiRequest(`/api/school/invitations/${invitation.id}`, { method: "DELETE" });
-      setInvitationUrl("");
-      setInvitationLabel("");
-      setInvitationEmailDelivery(null);
-      setInvitationRefresh((previous) => previous + 1);
-      setToast(`Invitation for ${invitation.email} revoked.`);
-    } catch (requestError) {
-      setInvitationError({
-        schoolId: school.id,
-        message: requestError.message || "Could not revoke this invitation.",
-      });
-    } finally {
-      setBusyInvitationId("");
+      setToast("Portal credentials copied. Share them directly and privately.");
+    } catch {
+      setToast("Could not copy the credentials. Select the ID and password fields to copy them manually.");
     }
   }
 
@@ -2821,17 +2702,16 @@ function App() {
     setDemoOpen(true);
   }
 
-  function closeDemo(registering = false) {
+  function closeDemo() {
     window.history.replaceState(null, "", "/");
     setDemoOpen(false);
-    setAuthMode(registering ? "sign-up" : "sign-in");
   }
 
   const userName = session?.user?.name || session?.user?.email?.split("@")[0] || "School administrator";
   const userInitials = userName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   if (demoOpen) {
-    return <DemoMode onExit={() => closeDemo()} onCreateAccount={() => closeDemo(true)} />;
+    return <DemoMode onExit={() => closeDemo()} onSignIn={() => closeDemo()} />;
   }
   if (sessionLoading) {
     return <PortalLoadingScreen title="Welcome back" message="Restoring your secure session" detail="Your school workspace will be ready in a moment." />;
@@ -2841,10 +2721,8 @@ function App() {
       <>
         <EducationBackground variant="dark" />
         <AuthScreen
-          key={authMode}
           authClient={authClient}
           notice={authNotice}
-          initialMode={authMode}
           initialEmail={session?.user?.email}
           verificationRequired={Boolean(session?.user && !session.user.emailVerified)}
           onAuthenticated={restoreSession}
@@ -2946,11 +2824,11 @@ function App() {
         </header>
         <div key={page} className={`page-content page-view ${page === "classes" ? "curriculum-page" : page === "students" ? "students-page" : page === "teachers" ? "teachers-page" : page === "results" ? "results-page" : page === "attendance" ? "attendance-page" : page === "grading" ? "grading-page" : ""}`}>
           <span className="route-sweep" aria-hidden="true" />
-          {!school ? <section className="panel onboarding-panel"><span className="auth-kicker">WELCOME TO ASTER</span><h1>Set up your school</h1><p className="page-subtitle">No school profile exists yet. The first administrator to sign in creates the school once; everyone else joins by invitation.</p><button className="button button-primary" type="button" onClick={showSetup}>＋ Set up your school</button></section> : <>
+          {!school ? <section className="panel onboarding-panel"><span className="auth-kicker">WELCOME TO ASTER</span><h1>Set up your school</h1><p className="page-subtitle">No school profile exists yet. The first administrator to sign in creates the school once; the administrator then issues school IDs and passwords for teachers and students.</p><button className="button button-primary" type="button" onClick={showSetup}>＋ Set up your school</button></section> : <>
           <section className="welcome-row">
             <div><div className="eyebrow"><span className="live-dot" /> {currentDateLabel} <span className="eyebrow-divider">·</span> SCHOOL WORKSPACE</div><h1>{page === "overview" ? role === "admin" ? `Good morning, ${userName}` : current.title : page === "results" ? role === "student" ? "Results, at a glance" : role === "parent" ? "Your children’s results" : "Result sheet & assessments" : page === "attendance" ? "Daily attendance" : page === "calendar" ? "Academic calendar" : page === "profile" ? "Your school, your story." : page === "classes" ? "Classes & subjects" : page === "grading" ? "Grading rules" : page === "students" ? "Student register" : `${page[0].toUpperCase()}${page.slice(1)}`} <span className="wave">✳</span></h1><p className="page-subtitle">{page === "overview" ? current.subtitle : page === "results" && role === "student" ? "View only the term results your school has published for your linked student record." : page === "results" && role === "parent" ? "View only published reports for children linked to your verified parent account." : page === "results" && role !== "student" && role !== "parent" ? role === "admin" ? "Calculate term percentages from approved marks, publish frozen result sheets, and review submissions." : "View calculated results and enter marks for your assigned classes." : page === "attendance" ? "Record and review daily attendance for your active class roster." : page === "calendar" ? "Set up academic sessions, term dates, and the current school term." : page === "classes" ? "Configure subjects and organise your classes." : page === "grading" ? "Set the grade bands and class-position rules used for new result publications." : page === "students" ? "Enrol students and keep their school records up to date." : `Keep your ${page} organised for the term ahead.`}</p></div>
             {page === "overview" && <HeroScene />}
-            {page !== "classes" && page !== "students" && page !== "teachers" && page !== "results" && page !== "attendance" && page !== "calendar" && page !== "grading" && !(page === "overview" && role === "parent") && <div className="welcome-actions"><button className="button button-secondary" type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin); setToast("Your school workspace link has been copied. Only invited school members can access it."); } catch { setToast("Could not copy the school link. Please try again."); } }}>↗ Copy school workspace link</button><button className="button button-primary" type="button" onClick={() => page === "access" ? document.getElementById("inviteEmail")?.focus() : setPage(role === "admin" ? "students" : "results")}>＋ {page === "access" ? "Invite a member" : role === "teacher" ? "Enter marks" : ["student", "parent"].includes(role) ? role === "parent" ? "View child results" : "View my results" : "Add a student"}</button></div>}
+            {page !== "classes" && page !== "students" && page !== "teachers" && page !== "results" && page !== "attendance" && page !== "calendar" && page !== "grading" && !(page === "overview" && role === "parent") && <div className="welcome-actions"><button className="button button-secondary" type="button" onClick={async () => { try { await navigator.clipboard.writeText(window.location.origin); setToast("Your school workspace link has been copied. Only signed-in school members can access it."); } catch { setToast("Could not copy the school link. Please try again."); } }}>↗ Copy school workspace link</button><button className="button button-primary" type="button" onClick={() => page === "access" ? setPage("teachers") : setPage(role === "admin" ? "students" : "results")}>＋ {page === "access" ? "Issue school access" : role === "teacher" ? "Enter marks" : ["student", "parent"].includes(role) ? role === "parent" ? "View child results" : "View my results" : "Add a student"}</button></div>}
           </section>
 
           {page === "calendar" && role === "admin" && <section className="panel academic-calendar-panel">
@@ -3538,7 +3416,7 @@ function App() {
             </section>
           </section>}
 
-          {page === "students" && role === "admin" && <section className="student-workspace">
+          {page === "students" && (role === "admin" || role === "teacher") && <section className="student-workspace">
             <section className="panel student-form-panel" id="studentForm">
               <div className="panel-heading"><div><h2>{editingStudentId ? "Edit student record" : "Enrol a student"}</h2><p>Only collect the details your school needs to manage enrolment.</p></div></div>
               {loadingClasses ? <LoadingMessage>Loading classes…</LoadingMessage> : classError ? <p className="form-error" role="alert">{classError}</p> : schoolClasses.length === 0 ? <p className="empty-search">Create a class first. <button className="inline-action" type="button" onClick={() => setPage("classes")}>Go to Classes & subjects →</button></p> : <form className="student-create-form" onSubmit={saveStudent}>
@@ -3590,7 +3468,7 @@ function App() {
                 </div>
               </div>
               <div className="table-scroll"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>CLASS</th><th>GUARDIAN CONTACT</th><th>STATUS</th><th>STUDENT PORTAL</th><th>PARENT PORTAL</th><th>ACTIONS</th></tr></thead><tbody>
-                {studentRows.map((student) => <tr key={student.id}><td><span className="person-name-cell">{student.photoData ? <img className="person-photo" src={student.photoData} alt="" loading="lazy" decoding="async" /> : <span className="person-photo-fallback">{student.firstName?.[0]?.toUpperCase() || "S"}</span>}<strong>{student.firstName} {student.lastName}</strong></span></td><td>{student.admissionNumber}</td><td>{student.grade} {student.section}</td><td>{student.guardianEmail || student.guardianPhone || "—"}</td><td><span className={`status-pill ${student.isActive ? "approved" : "draft"}`}><i />{student.isActive ? "Active" : "Archived"}</span></td><td>{student.isPortalLinked ? <span className="student-portal-linked" title={student.portalEmail || "Portal account linked"}>Linked{student.portalEmail ? ` · ${student.portalEmail}` : ""}</span> : <button className="quiet-action" type="button" onClick={() => inviteStudent(student)} disabled={linkingStudentId === student.id}>{linkingStudentId === student.id ? "Creating…" : "Invite"}</button>}</td><td>{student.isParentPortalLinked ? <span className="student-portal-linked">Linked</span> : student.parentInvitationPending ? <span className="field-hint">Invited</span> : <button className="quiet-action" type="button" onClick={() => inviteParent(student)} disabled={!student.isActive || !student.guardianEmail || linkingStudentId === student.id}>{linkingStudentId === student.id ? "Creating…" : student.guardianEmail ? "Invite guardian" : "Add guardian email"}</button>}</td><td><div className="student-row-actions"><button className="quiet-action" type="button" onClick={() => editStudent(student)}>Edit</button><button className="quiet-action" type="button" onClick={() => toggleStudentStatus(student)}>{student.isActive ? "Archive" : "Reactivate"}</button></div></td></tr>)}
+                {studentRows.map((student) => <tr key={student.id}><td><span className="person-name-cell">{student.photoData ? <img className="person-photo" src={student.photoData} alt="" loading="lazy" decoding="async" /> : <span className="person-photo-fallback">{student.firstName?.[0]?.toUpperCase() || "S"}</span>}<strong>{student.firstName} {student.lastName}</strong></span></td><td>{student.admissionNumber}</td><td>{student.grade} {student.section}</td><td>{student.guardianEmail || student.guardianPhone || "—"}</td><td><span className={`status-pill ${student.isActive ? "approved" : "draft"}`}><i />{student.isActive ? "Active" : "Archived"}</span></td><td>{student.isPortalLinked ? <span className="student-portal-linked" title={student.portalEmail || "Portal account linked"}>Linked{student.portalEmail ? ` · ${student.portalEmail}` : ""}</span> : <button className="quiet-action" type="button" onClick={() => registerStudentAccess(student)} disabled={linkingStudentId === student.id}>{linkingStudentId === student.id ? "Issuing…" : "Issue login"}</button>}</td><td>{student.isParentPortalLinked ? <span className="student-portal-linked">Linked</span> : <button className="quiet-action" type="button" onClick={() => registerParentAccess(student)} disabled={!student.isActive || linkingStudentId === student.id}>{linkingStudentId === student.id ? "Issuing…" : "Issue login"}</button>}</td><td><div className="student-row-actions"><button className="quiet-action" type="button" onClick={() => editStudent(student)}>Edit</button><button className="quiet-action" type="button" onClick={() => toggleStudentStatus(student)}>{student.isActive ? "Archive" : "Reactivate"}</button></div></td></tr>)}
               </tbody></table>
                 {loadingStudents && <LoadingMessage>Loading student records…</LoadingMessage>}
                 {!loadingStudents && studentRows.length === 0 && <div className="empty-search">No students found. Add your first student above or adjust the filters.</div>}
@@ -3601,29 +3479,9 @@ function App() {
 
           {role === "admin" && page === "access" && <>
             <section className="panel invite-panel">
-              <div className="panel-heading"><div><h2>Portal access</h2><p>Register teachers from the Teachers page, or invite students and guardians from the student register. Parent access is limited to the invited student’s published reports.</p></div><button className="button button-secondary button-small" type="button" onClick={() => setPage("teachers")}>Go to Teachers</button></div>
-              {invitationUrl && <div className="invitation-link"><p className={invitationEmailDelivery?.status === "sent" ? "field-hint" : "form-error"} role="status">{invitationEmailDelivery?.message || "Email delivery status is unavailable."}</p><label className="field-label" htmlFor="invitationUrl">{invitationLabel || "One-time invitation link"}</label><div><input className="text-input" id="invitationUrl" readOnly value={invitationUrl} /><button className="button button-secondary" type="button" onClick={copyInvitation}>Copy</button></div><p className="field-hint">This seven-day link is a backup. Share it only with the invited email address.</p></div>}
-            </section>
-            <section className="panel invitation-manager-panel">
-              <div className="panel-heading"><div><h2>Outstanding invitations</h2><p>Review and manage links for people who have not activated their school access yet.</p></div><button className="button button-secondary button-small" type="button" onClick={() => setInvitationRefresh((previous) => previous + 1)} disabled={loadingInvitations}>Refresh</button></div>
-              {invitationErrorForCurrentSchool && <p className="form-error" role="alert">{invitationErrorForCurrentSchool}</p>}
-              {invitationsPending ? <LoadingMessage>Loading invitations…</LoadingMessage>
-                : invitationsForCurrentSchool?.length ? <div className="table-scroll"><table className="invitation-manager-table"><thead><tr><th>INVITEE</th><th>EMAIL</th><th>ACCESS</th><th>EXPIRES</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>
-                  {invitationsForCurrentSchool.map((invitation) => {
-                    const invitee = invitation.inviteeName || invitation.email;
-                    const busy = busyInvitationId === invitation.id;
-                    return <tr key={invitation.id}>
-                      <td><strong>{invitee}</strong></td>
-                      <td>{invitation.email}</td>
-                      <td>{invitation.role === "teacher" ? `Teacher${invitation.teacherCode ? ` · ${invitation.teacherCode}` : ""}` : "Student portal"}</td>
-                      <td>{new Date(invitation.expiresAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</td>
-                      <td><span className={`status-pill ${invitation.status === "expired" ? "draft" : "pending"}`}><i />{invitation.status === "expired" ? "Expired" : "Pending"}</span></td>
-                      <td><div className="invitation-actions"><button className="quiet-action" type="button" disabled={busy} onClick={() => renewInvitation(invitation)}>{busy ? "Working…" : "Create new link"}</button><button className="quiet-action invitation-revoke-action" type="button" disabled={busy} onClick={() => revokeInvitation(invitation)}>Revoke</button></div></td>
-                    </tr>;
-                  })}
-                </tbody></table></div>
-                  : <p className="empty-search">There are no outstanding invitations. Create one from the Teachers page or a student record.</p>}
-              <p className="field-hint">Creating a new link invalidates the old one and sends a fresh seven-day invitation email when email delivery is configured. Otherwise, copy the link and share it with the invited email address.</p>
+              <div className="panel-heading"><div><h2>Portal access</h2><p>School access is issued, never self-registered. Register teachers from the Teachers page, and issue student or guardian school IDs from the student register. Guardians see only the linked student’s published reports.</p></div><button className="button button-secondary button-small" type="button" onClick={() => setPage("teachers")}>Go to Teachers</button></div>
+              {portalCredential ? <div className="invitation-link"><p className="field-hint" role="status">Share these credentials directly and privately. They are shown once.</p><label className="field-label" htmlFor="portalCredentialId">{portalCredential.title}</label><div><input className="text-input" id="portalCredentialId" readOnly value={`School ID: ${portalCredential.teacherCode}   Password: ${portalCredential.teacherPassword}`} /><button className="button button-secondary" type="button" onClick={copyPortalCredential}>Copy</button></div></div>
+                : <p className="empty-search">Issue a school ID from the student register or the Teachers page to see it here.</p>}
             </section>
           </>}
 

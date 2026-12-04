@@ -84,11 +84,8 @@ function AuthIllustration() {
   );
 }
 
-export default function AuthScreen({ authClient, notice, initialEmail = "", initialMode = "sign-in", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onWatchVideo, onDemo, resetToken = "" }) {
-  const [mode, setMode] = useState(initialMode);
+export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onWatchVideo, onDemo, resetToken = "" }) {
   const [recovery, setRecovery] = useState(resetToken ? "reset" : "");
-  const [name, setName] = useState("");
-  const [pendingWelcomeEmail, setPendingWelcomeEmail] = useState("");
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -101,18 +98,17 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const hasInvitation = new URLSearchParams(window.location.hash.slice(1)).has("invite");
-  const showDemoEntry = Boolean(onDemo && !hasInvitation && !verifyingEmail && !recovery);
+  const showDemoEntry = Boolean(onDemo && !verifyingEmail && !recovery);
 
   async function submit(event) {
     event.preventDefault();
     const teacherCode = email.trim().toUpperCase();
-    if (mode === "sign-in" && teacherCode.startsWith("TCH-")) {
+    if (/^(TCH|STU|PAR)-/.test(teacherCode)) {
       setPending(true);
       setError("");
       setMessage("");
       try {
-        if (!onLoginTeacher) throw new Error("Teacher sign-in is unavailable. Please contact your school administrator.");
+        if (!onLoginTeacher) throw new Error("School sign-in is unavailable. Please contact your school administrator.");
         const result = await onLoginTeacher(teacherCode, password);
         if (result?.token && result?.user) {
           await onTeacherAuthenticated(result);
@@ -125,38 +121,27 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
           await onAuthenticated({ signInData: legacyResult.data });
           return;
         }
-        throw new Error("That teacher ID or password is not correct.");
+        throw new Error("That school ID or password is not correct.");
       } catch (requestError) {
-        setError(requestError.message || "We couldn’t sign you in. Check your teacher ID and password.");
+        setError(requestError.message || "We couldn’t sign you in. Check your school ID and password.");
       } finally {
         setPending(false);
       }
       return;
     }
 
-    const registeringAccount = mode === "sign-up" && !hasInvitation;
     setPending(true);
     setError("");
     setMessage("");
     try {
       if (!authClient) {
-        throw new Error("Email sign-in and school registration are unavailable because Neon Auth is not configured.");
+        throw new Error("Email sign-in is unavailable because Neon Auth is not configured.");
       }
       const loginEmail = email.trim();
-      const result = mode === "sign-up"
-        ? await authClient.signUp.email({ name: name.trim(), email: loginEmail, password })
-        : await authClient.signIn.email({ email: loginEmail, password });
+      const result = await authClient.signIn.email({ email: loginEmail, password });
       if (result.error) throw new Error(result.error.message || "Authentication failed.");
 
-      if (registeringAccount) setPendingWelcomeEmail(email.trim().toLowerCase());
-
-      if (mode === "sign-up" && result.data?.user?.emailVerified !== true) {
-        setVerifyingEmail(true);
-        setMessage("Enter the verification code sent to your email before continuing.");
-        return;
-      }
-      const newAccount = registeringAccount || pendingWelcomeEmail === email.trim().toLowerCase();
-      await onAuthenticated({ newAccount, signInData: result.data });
+      await onAuthenticated({ newAccount: false, signInData: result.data });
     } catch (requestError) {
       setError(requestError.message || "We couldn’t complete that request. Please try again.");
     } finally {
@@ -175,12 +160,11 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
       const session = await authClient.getSession();
       if (session.data?.session?.user?.emailVerified) {
         await onAuthenticated({
-          newAccount: pendingWelcomeEmail === email.trim().toLowerCase(),
+          newAccount: false,
           signInData: session.data?.session,
         });
       } else {
         setVerifyingEmail(false);
-        setMode("sign-in");
         setPassword("");
         setMessage("Your email is verified. Sign in to continue.");
       }
@@ -246,7 +230,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
       if (result.error) throw new Error(result.error.message || "That reset link could not be used.");
       window.history.replaceState(null, "", window.location.pathname);
       setRecovery("");
-      setMode("sign-in");
       setPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -263,23 +246,18 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
       <AuthIllustration />
       <section className="auth-card tilt-3d">
         <a className="brand auth-brand" href="/" aria-label="Aster home"><AsterLogoMark /><span className="brand-name">aster<span>.</span></span></a>
-        {hasInvitation && <p className="auth-invitation">You’ve been invited to a school. Use the email address that received the invitation.</p>}
         <p className="auth-kicker">YOUR SCHOOL, IN FOCUS</p>
-        <h1>{verifyingEmail ? "Verify your email" : recovery === "reset" ? "Choose a new password" : recovery === "request" ? "Reset your password" : mode === "sign-up" ? "Create your Aster account" : "Welcome back"}</h1>
+        <h1>{verifyingEmail ? "Verify your email" : recovery === "reset" ? "Choose a new password" : recovery === "request" ? "Reset your password" : "Welcome back"}</h1>
         <p className="auth-description">
           {verifyingEmail
             ? `Enter the verification code sent to ${email}.`
             : recovery === "reset"
               ? "Set a new password for your Aster account to regain access."
               : recovery === "request"
-                ? "For a teacher ID, ask the school administrator to reissue your permanent password. Aster accounts can request an email reset link."
-                : mode === "sign-up"
-                  ? hasInvitation
-                    ? "Create your account with the email that received your school invitation, then activate your access with a private password."
-                    : "Create your account with your email and a private password. After email verification, we’ll send your account reference and sign-in instructions. The first administrator sets up the school; everyone else joins by invitation."
-                  : "Sign in with your email, or use the permanent teacher ID and password assigned by your school administrator."}
+                ? "For a school ID, ask the school administrator to reissue your permanent password. Aster accounts can request an email reset link."
+                : "Sign in with your email, or use the permanent school ID and password issued by your school administrator."}
         </p>
-        {!authClient && <p className="auth-message" role="status">Email sign-in and school registration are unavailable. Teachers can still sign in with their assigned ID and password.</p>}
+        {!authClient && <p className="auth-message" role="status">Email sign-in is unavailable. School members can still sign in with their assigned ID and password.</p>}
         {notice && <p className="auth-message" role="status">{notice}</p>}
         {verifyingEmail ? (
           <form className="auth-form" onSubmit={verifyEmail}>
@@ -316,24 +294,17 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", init
           </form>
         ) : (
           <form className="auth-form" onSubmit={submit}>
-            {mode === "sign-up" && authClient && <>
-              <label className="field-label" htmlFor="authName">Your name</label>
-              <input className="text-input" id="authName" autoComplete="name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
-            </>}
-            <label className="field-label" htmlFor="authEmail">{mode === "sign-in" ? "Email address or teacher ID" : "Email address"}</label>
-            <input className="text-input" id="authEmail" type={mode === "sign-in" ? "text" : "email"} autoComplete={mode === "sign-in" ? "username" : "email"} required value={email} onChange={(event) => setEmail(event.target.value)} placeholder={mode === "sign-in" ? "name@school.com or TCH-…" : undefined} />
+            <label className="field-label" htmlFor="authEmail">Email address or school ID</label>
+            <input className="text-input" id="authEmail" type="text" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@school.com or TCH-…" />
             <label className="field-label" htmlFor="authPassword">Password</label>
             <div className="password-field">
-              <input className="text-input" id="authPassword" type={showPassword ? "text" : "password"} autoComplete={mode === "sign-up" ? "new-password" : "current-password"} minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} />
+              <input className="text-input" id="authPassword" type={showPassword ? "text" : "password"} autoComplete="current-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} />
               <button className="password-toggle" type="button" onClick={() => setShowPassword((revealed) => !revealed)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>
                 <PasswordEye revealed={showPassword} />
               </button>
             </div>
-            <button className="button button-primary auth-submit" type="submit" disabled={pending}>{pending ? "Please wait…" : mode === "sign-up" ? "Create account" : "Sign in"}</button>
-            {mode === "sign-in" && (
-              <button className="auth-text-button" type="button" onClick={() => { setRecovery("request"); setError(""); setMessage(""); }}>Forgot your password?</button>
-            )}
-            {authClient && <button className="auth-text-button" type="button" onClick={() => { setMode(mode === "sign-up" ? "sign-in" : "sign-up"); setError(""); setMessage(""); }}>{mode === "sign-up" ? "Already have an account? Sign in" : "New to Aster? Create an account"}</button>}
+            <button className="button button-primary auth-submit" type="submit" disabled={pending}>{pending ? "Please wait…" : "Sign in"}</button>
+            <button className="auth-text-button" type="button" onClick={() => { setRecovery("request"); setError(""); setMessage(""); }}>Forgot your password?</button>
           </form>
         )}
         {showDemoEntry && <AuthDemoPrompt onDemo={onDemo} />}

@@ -20,7 +20,7 @@ function getInitials(name) {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 }
 
-function DemoMode({ onExit, onCreateAccount }) {
+function DemoMode({ onExit, onSignIn }) {
   const [demo] = useState(createDemoData);
   const [page, setPage] = useState("overview");
   const [activeRole, setActiveRole] = useState("admin");
@@ -101,7 +101,7 @@ function DemoMode({ onExit, onCreateAccount }) {
           <section className="demo-intro">
             <div><div className="demo-eyebrow"><span /> {demo.school.location} · {demo.school.academicYear} · TERM 1</div><h1>{page === "results" ? "A result worth celebrating." : page === "students" ? "Know every learner." : page === "people" ? "One school, every role." : currentRole.title}</h1>
               <p>{page === "results" ? "See how Aster turns assessment marks into a clear, shareable student report." : page === "students" ? "Explore the kind of clear, organised student register school admins can maintain." : page === "people" ? "Meet the fictional team behind this sample school workspace." : currentRole.description}</p></div>
-            <div className="demo-intro-actions"><span className="demo-label">DEMO MODE</span><button className="button button-primary" type="button" onClick={onCreateAccount}>Create your school <span aria-hidden="true">→</span></button></div>
+            <div className="demo-intro-actions"><span className="demo-label">DEMO MODE</span><button className="button button-primary" type="button" onClick={onSignIn}>Sign in to your school <span aria-hidden="true">→</span></button></div>
           </section>
 
           <section className="demo-role-switcher" aria-label="Preview a portal role">
@@ -164,7 +164,7 @@ function DemoMode({ onExit, onCreateAccount }) {
             {demoRoles.map(([role, label]) => <article className="demo-panel demo-person-card" key={role}><span className={`demo-team-avatar ${role}`}>{getInitials(demo.people[role])}</span><span className="demo-label">{label}</span><h2>{demo.people[role]}</h2><p>{role === "admin" ? "Manages the school profile, academic setup, staff, and published results." : role === "formTeacher" ? `Supports ${demo.school.grade} ${demo.school.section}, its student records, and class progress.` : role === "subjectTeacher" ? `Prepares ${demo.subjectTeacherSubject} assessments and submits marks for review.` : "Checks published results and tracks personal learning progress."}</p><button className="demo-person-view" type="button" onClick={() => { setActiveRole(role); setPage("overview"); }}>Preview this workspace <span>→</span></button></article>)}
           </section>}
 
-          <footer className="demo-footer"><span>Demo data is fictional, generated in your browser, and never saved to Aster.</span><button type="button" onClick={onCreateAccount}>Ready to set up your school? <b>Create an account →</b></button></footer>
+          <footer className="demo-footer"><span>Demo data is fictional, generated in your browser, and never saved to Aster.</span><button type="button" onClick={onSignIn}>Have school access? <b>Sign in →</b></button></footer>
         </div>
       </main>
     </div>

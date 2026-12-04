@@ -5,7 +5,7 @@ import {
   claimAccountWelcomeEmail,
   countSchoolStudents,
   createInvitation,
-  createTeacherCredentials,
+  createMemberCredentials,
   authenticateTeacherCredentials,
   createSchoolAssessment,
   createSchool,
@@ -80,7 +80,6 @@ import {
   normalizeSchoolInput,
   normalizeSchoolLogoData,
   normalizeSignatureData,
-  normalizeTeacherRegistrationInput,
 } from "./school-input.js";
 import {
   normalizeEducationalLevelSelection,
@@ -131,13 +130,13 @@ app.post("/api/auth/teacher-login", async (request, response) => {
     ? request.body.teacherCode.trim().toUpperCase()
     : "";
   const password = typeof request.body?.password === "string" ? request.body.password : "";
-  if (!/^TCH-[A-F0-9]{16}$/.test(teacherCode) || password.length < 8 || password.length > 128) {
-    return response.status(400).json({ error: "Enter the teacher ID and password exactly as provided." });
+  if (!/^(TCH|STU|PAR)-[A-F0-9]{16}$/.test(teacherCode) || password.length < 8 || password.length > 128) {
+    return response.status(400).json({ error: "Enter the school ID and password exactly as provided." });
   }
 
   try {
     const login = await authenticateTeacherCredentials(teacherCode, password);
-    if (!login) return response.status(401).json({ error: "That teacher ID or password is not correct." });
+    if (!login) return response.status(401).json({ error: "That school ID or password is not correct." });
     return response.json(login);
   } catch (error) {
     return handleDatabaseError(error, response);
@@ -1312,8 +1311,8 @@ app.get("/api/school/students", requireAuth, async (request, response) => {
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    if (membershipRole !== "admin") {
-      return response.status(403).json({ error: "Only a school administrator can view the student register." });
+    if (!["admin", "teacher"].includes(membershipRole)) {
+      return response.status(403).json({ error: "Only school staff can view the student register." });
     }
     const filters = { classId, search: search ? `%${search}%` : null };
     const [students, total] = await Promise.all([
@@ -1341,8 +1340,8 @@ app.post("/api/school/students", requireAuth, async (request, response) => {
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    if (membershipRole !== "admin") {
-      return response.status(403).json({ error: "Only a school administrator can enrol students." });
+    if (!["admin", "teacher"].includes(membershipRole)) {
+      return response.status(403).json({ error: "Only school staff can enrol students." });
     }
     const created = await createSchoolStudent(schoolId, { ...student, photoData: photo.photoData });
     if (!created) return response.status(400).json({ error: "Choose a class in this school." });
@@ -1364,8 +1363,8 @@ app.post("/api/school/students/import", requireAuth, async (request, response) =
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    if (membershipRole !== "admin") {
-      return response.status(403).json({ error: "Only a school administrator can import students." });
+    if (!["admin", "teacher"].includes(membershipRole)) {
+      return response.status(403).json({ error: "Only school staff can import students." });
     }
 
     const result = await importSchoolStudents(schoolId, studentImport.classId, studentImport.students);
@@ -1484,53 +1483,82 @@ app.post("/api/school/invitations", requireAuth, async (request, response) => {
 app.post("/api/school/teacher-credentials", requireAuth, async (request, response) => {
   response.set("Cache-Control", "no-store");
   const schoolId = request.school.id;
-  const teacher = normalizeTeacherRegistrationInput(request.body);
+  const role = typeof request.body?.role === "string" ? request.body.role : "teacher";
+  const studentId = typeof request.body?.studentId === "string" && request.body.studentId ? request.body.studentId : null;
+  const name = typeof request.body?.teacherName === "string"
+    ? request.body.teacherName.trim()
+    : typeof request.body?.name === "string" ? request.body.name.trim() : "";
+  const email = typeof request.body?.email === "string" ? request.body.email.trim().toLowerCase() : "";
+  const emailOk = !email || (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254);
+  const nameOk = name.length >= 2 && name.length <= 120;
   const photo = normalizeProfilePhotoInput(request.body);
-  if (!isUuid(schoolId) || !teacher || !photo.valid) {
+  const roleOk = ["teacher", "student", "parent"].includes(role);
+  const needsStudent = role !== "teacher";
+
+  if (!isUuid(schoolId) || !roleOk || !nameOk || !emailOk || !photo.valid
+    || (role === "teacher" && !email) || (needsStudent && !isUuid(studentId))) {
     return response.status(400).json({
       error: !photo.valid
         ? "Choose a profile photo that can be optimized to 128 by 128 pixels and 16 KB."
-        : "Enter the teacher’s full name and a valid email address.",
+        : role !== "teacher"
+          ? "Choose a valid student record for this portal login."
+          : "Enter the teacher’s full name and a valid email address.",
     });
   }
 
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    if (membershipRole !== "admin") {
-      return response.status(403).json({ error: "Only a school administrator can create teacher credentials." });
+    const allowed = membershipRole === "admin" || (membershipRole === "teacher" && role === "student");
+    if (!allowed) {
+      return response.status(403).json({ error: "Only a school administrator can issue this login." });
     }
 
-    const credential = await createTeacherCredentials({
+    const credential = await createMemberCredentials({
       schoolId,
-      email: teacher.email,
-      teacherName: teacher.teacherName,
+      role,
+      name,
+      email,
       userId: request.auth.userId,
       photoData: photo.photoData,
+      studentId,
     });
     if (!credential) {
       return response.status(409).json({
-        error: "This email belongs to another school role, or the teacher credentials could not be updated.",
+        error: "These login details could not be created for that record.",
       });
     }
 
-    const adminNotification = await sendTeacherRegistrationEmail({
-      adminEmail: request.auth.email,
-      teacherEmail: credential.email,
-      teacherName: credential.teacherName,
-      teacherCode: credential.teacherCode,
-      teacherPassword: credential.setupPassword,
-      schoolName: credential.schoolName,
-    });
+    if (role === "teacher") {
+      const adminNotification = await sendTeacherRegistrationEmail({
+        adminEmail: request.auth.email,
+        teacherEmail: credential.email,
+        teacherName: credential.teacherName,
+        teacherCode: credential.teacherCode,
+        teacherPassword: credential.setupPassword,
+        schoolName: credential.schoolName,
+      });
+      return response.status(201).json({
+        credential: {
+          email: credential.email,
+          teacherName: credential.teacherName,
+          teacherCode: credential.teacherCode,
+          teacherPassword: credential.setupPassword,
+          photoData: credential.photoData,
+        },
+        adminNotification,
+      });
+    }
+
     return response.status(201).json({
       credential: {
+        role,
         email: credential.email,
         teacherName: credential.teacherName,
         teacherCode: credential.teacherCode,
         teacherPassword: credential.setupPassword,
         photoData: credential.photoData,
       },
-      adminNotification,
     });
   } catch (error) {
     return handleDatabaseError(error, response);

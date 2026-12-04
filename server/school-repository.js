@@ -2655,8 +2655,17 @@ export async function listSchoolTeachers(schoolId) {
   `;
 }
 
-export async function createTeacherCredentials({ schoolId, email, teacherName, userId, photoData }) {
+const memberRolePrefixes = { teacher: "TCH", student: "STU", parent: "PAR" };
+
+// Issues a permanent login code + password for any school member. Teachers,
+// students, and guardians all sign in through the same credential flow; the
+// role only decides the code prefix and how the login is linked to a student.
+export async function createMemberCredentials({ schoolId, role = "teacher", name, email, userId, photoData, studentId = null }) {
   const sql = await getReadyDatabase();
+  const codePrefix = memberRolePrefixes[role];
+  const displayName = typeof name === "string" ? name.trim() : "";
+  if (!codePrefix || !displayName) return null;
+
   const [school] = await sql`
     SELECT name AS "schoolName"
     FROM schools
@@ -2664,63 +2673,83 @@ export async function createTeacherCredentials({ schoolId, email, teacherName, u
   `;
   if (!school) return null;
 
-  const [existingMember] = await sql`
-    SELECT user_id AS "userId", role, teacher_code AS "teacherCode"
-    FROM school_members
-    WHERE school_id = ${schoolId} AND LOWER(email) = LOWER(${email})
-  `;
-  if (existingMember && existingMember.role !== "teacher") return null;
+  const normalizedEmail = typeof email === "string" && email.trim() ? email.trim().toLowerCase() : "";
 
-  const setupPassword = randomBytes(18).toString("base64url");
-  const passwordSalt = randomBytes(16).toString("hex");
-  const passwordHash = scryptSync(setupPassword, passwordSalt, 64).toString("hex");
-  const [existingCredential] = await sql`
-    SELECT teacher_code AS "teacherCode", user_id AS "userId",
-           credential_version AS "credentialVersion"
-    FROM school_teacher_setup_credentials
-    WHERE school_id = ${schoolId}
-      AND LOWER(email) = LOWER(${email})
-  `;
-
-  let teacherCode = existingCredential?.teacherCode || existingMember?.teacherCode || "";
-  const memberUserId = existingMember?.userId || existingCredential?.userId || `staff:${randomUUID()}`;
-  if (teacherCode && !existingCredential) {
-    const [codeInUse] = await sql`
-      SELECT EXISTS (
-        SELECT 1 FROM school_teacher_setup_credentials
-        WHERE teacher_code = ${teacherCode}
-        UNION ALL
-        SELECT 1 FROM school_members
-        WHERE teacher_code = ${teacherCode}
-          AND NOT (school_id = ${schoolId} AND user_id = ${memberUserId})
-        UNION ALL
-        SELECT 1 FROM school_invitations WHERE teacher_code = ${teacherCode}
-      ) AS used
+  // Students and guardians are always tied to a student record in this school.
+  if (role !== "teacher") {
+    if (!studentId) return null;
+    const [student] = await sql`
+      SELECT id
+      FROM school_students
+      WHERE school_id = ${schoolId} AND id = ${studentId}
     `;
-    if (codeInUse?.used) teacherCode = "";
+    if (!student) return null;
   }
 
-  if (!teacherCode) {
+  // Reuse the existing member identity (and its login code) when one exists.
+  let existingMember = null;
+  if (role === "teacher") {
+    [existingMember] = await sql`
+      SELECT user_id AS "userId", role, teacher_code AS "teacherCode"
+      FROM school_members
+      WHERE school_id = ${schoolId} AND LOWER(email) = LOWER(${normalizedEmail})
+    `;
+  } else if (role === "student") {
+    [existingMember] = await sql`
+      SELECT m.user_id AS "userId", m.role, m.teacher_code AS "teacherCode"
+      FROM school_students st
+      JOIN school_members m
+        ON m.school_id = st.school_id AND m.user_id = st.user_id AND m.role = 'student'
+      WHERE st.school_id = ${schoolId} AND st.id = ${studentId}
+    `;
+  } else {
+    [existingMember] = await sql`
+      SELECT m.user_id AS "userId", m.role, m.teacher_code AS "teacherCode"
+      FROM school_parent_students ps
+      JOIN school_members m
+        ON m.school_id = ps.school_id AND m.user_id = ps.parent_user_id AND m.role = 'parent'
+      WHERE ps.school_id = ${schoolId} AND ps.student_id = ${studentId}
+      LIMIT 1
+    `;
+  }
+  if (existingMember && existingMember.role !== role) return null;
+
+  const memberUserId = existingMember?.userId || `staff:${randomUUID()}`;
+
+  // Keep a stable credential email + code so reissuing a password never creates a
+  // duplicate identity. Members without an email (e.g. young students) get a
+  // private placeholder address that is never shown to them.
+  const [existingCredential] = await sql`
+    SELECT teacher_code AS "teacherCode", email
+    FROM school_teacher_setup_credentials
+    WHERE school_id = ${schoolId} AND user_id = ${memberUserId}
+  `;
+  let credentialEmail = normalizedEmail || existingCredential?.email || "";
+  let loginCode = existingMember?.teacherCode || existingCredential?.teacherCode || "";
+
+  if (!credentialEmail) credentialEmail = `${role}-${randomUUID()}@members.aster.local`;
+  if (!loginCode) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const candidate = `TCH-${randomBytes(8).toString("hex").toUpperCase()}`;
+      const candidate = `${codePrefix}-${randomBytes(8).toString("hex").toUpperCase()}`;
       const [codeInUse] = await sql`
         SELECT EXISTS (
           SELECT 1 FROM school_teacher_setup_credentials WHERE teacher_code = ${candidate}
           UNION ALL
           SELECT 1 FROM school_members WHERE teacher_code = ${candidate}
-          UNION ALL
-          SELECT 1 FROM school_invitations WHERE teacher_code = ${candidate}
         ) AS used
       `;
       if (!codeInUse?.used) {
-        teacherCode = candidate;
+        loginCode = candidate;
         break;
       }
     }
   }
-  if (!teacherCode) return null;
+  if (!loginCode) return null;
 
-  const expectedVersion = existingCredential?.credentialVersion ?? -1;
+  const setupPassword = randomBytes(18).toString("base64url");
+  const passwordSalt = randomBytes(16).toString("hex");
+  const passwordHash = scryptSync(setupPassword, passwordSalt, 64).toString("hex");
+
   const [credential] = await sql`
     WITH saved_credential AS (
       INSERT INTO school_teacher_setup_credentials
@@ -2728,7 +2757,7 @@ export async function createTeacherCredentials({ schoolId, email, teacherName, u
          password_hash, created_by, expires_at, activated_at, failed_attempts,
          locked_until, setup_verified_at, credential_version)
       VALUES (
-        ${schoolId}, ${teacherCode}, ${email}, ${teacherName}, ${memberUserId},
+        ${schoolId}, ${loginCode}, ${credentialEmail}, ${displayName}, ${memberUserId},
         ${passwordSalt}, ${passwordHash}, ${userId}, NULL, NOW(), 0, NULL, NULL, 0
       )
       ON CONFLICT (school_id, email) DO UPDATE
@@ -2745,16 +2774,15 @@ export async function createTeacherCredentials({ schoolId, email, teacherName, u
           setup_verified_at = NULL,
           credential_version = school_teacher_setup_credentials.credential_version + 1,
           created_at = NOW()
-      WHERE school_teacher_setup_credentials.credential_version = ${expectedVersion}
       RETURNING school_id, teacher_code, email, teacher_name, user_id
     ),
     saved_member AS (
       INSERT INTO school_members
         (school_id, user_id, role, email, display_name, teacher_code, photo_data)
-      SELECT school_id, user_id, 'teacher', email, teacher_name, teacher_code, ${photoData ?? null}
+      SELECT school_id, user_id, ${role}, ${normalizedEmail || null}, teacher_name, teacher_code, ${photoData ?? null}
       FROM saved_credential
       ON CONFLICT (school_id, user_id) DO UPDATE
-      SET role = 'teacher', email = EXCLUDED.email,
+      SET role = ${role}, email = EXCLUDED.email,
           display_name = EXCLUDED.display_name, teacher_code = EXCLUDED.teacher_code,
           photo_data = COALESCE(EXCLUDED.photo_data, school_members.photo_data)
       RETURNING school_id, user_id, email, display_name, teacher_code, photo_data
@@ -2776,15 +2804,31 @@ export async function createTeacherCredentials({ schoolId, email, teacherName, u
   `;
   if (!credential) return null;
 
-  await sql`
-    UPDATE school_invitations
-    SET revoked_at = NOW()
-    WHERE school_id = ${schoolId}
-      AND LOWER(email) = LOWER(${email})
-      AND role = 'teacher'
-      AND accepted_at IS NULL
-      AND revoked_at IS NULL
-  `;
+  // Link the login to its student record so the portal shows the right data.
+  if (role === "student") {
+    await sql`
+      UPDATE school_students
+      SET user_id = ${credential.userId}
+      WHERE school_id = ${schoolId} AND id = ${studentId}
+    `;
+  } else if (role === "parent") {
+    await sql`
+      INSERT INTO school_parent_students (school_id, parent_user_id, student_id)
+      VALUES (${schoolId}, ${credential.userId}, ${studentId})
+      ON CONFLICT DO NOTHING
+    `;
+  } else {
+    await sql`
+      UPDATE school_invitations
+      SET revoked_at = NOW()
+      WHERE school_id = ${schoolId}
+        AND LOWER(email) = LOWER(${normalizedEmail})
+        AND role = 'teacher'
+        AND accepted_at IS NULL
+        AND revoked_at IS NULL
+    `;
+  }
+
   return { ...credential, ...school, setupPassword };
 }
 
@@ -2850,7 +2894,7 @@ export async function authenticateTeacherCredentials(teacherCode, password) {
       ON c.school_id = m.school_id AND c.teacher_code = m.teacher_code
     WHERE m.school_id = ${credential.schoolId}
       AND m.user_id = ${verified.userId}
-      AND m.role = 'teacher'
+      AND m.role IN ('teacher', 'student', 'parent')
       AND c.teacher_code = ${teacherCode}
       AND c.credential_version = ${credential.credentialVersion}
       AND c.password_hash = ${credential.passwordHash}
@@ -2879,9 +2923,9 @@ export async function getTeacherSession(token) {
     WHERE s.token_hash = ${tokenHash}
       AND s.school_id = m.school_id
       AND s.user_id = m.user_id
-      AND m.role = 'teacher'
       AND s.revoked_at IS NULL
       AND s.expires_at > NOW()
+      AND m.role IN ('teacher', 'student', 'parent')
     RETURNING m.user_id AS "userId", m.email, m.display_name AS "teacherName"
   `;
   return session ?? null;
