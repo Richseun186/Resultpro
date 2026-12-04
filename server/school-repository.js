@@ -719,6 +719,16 @@ async function getReadyDatabase() {
           CREATE INDEX IF NOT EXISTS school_result_notifications_recipient_idx
           ON school_result_notifications (school_id, recipient_user_id, created_at DESC)
         `,
+        database.sql`
+          CREATE TABLE IF NOT EXISTS school_counters (
+            school_id UUID NOT NULL,
+            kind VARCHAR(32) NOT NULL,
+            last_value INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (school_id, kind),
+            CONSTRAINT school_counters_school_fk
+              FOREIGN KEY (school_id) REFERENCES schools(id) ON DELETE CASCADE
+          )
+        `,
       ]).then(() => {
         initializedDatabaseUrl = database.databaseUrl;
       }).catch((error) => {
@@ -740,6 +750,45 @@ async function ensureSchoolEducationalLevels(sql, schoolId) {
     VALUES (${schoolId}, ${level.code}, ${level.label})
     ON CONFLICT (school_id, level_code) DO NOTHING
   `));
+}
+
+// Atomically advances a per-school counter and returns the new value. Used to
+// mint human-friendly, collision-free identifiers (staff IDs, admission numbers).
+async function nextSchoolSequence(sql, schoolId, kind) {
+  const [row] = await sql`
+    INSERT INTO school_counters (school_id, kind, last_value)
+    VALUES (${schoolId}, ${kind}, 1)
+    ON CONFLICT (school_id, kind)
+    DO UPDATE SET last_value = school_counters.last_value + 1
+    RETURNING last_value AS "value"
+  `;
+  return row?.value ?? null;
+}
+
+// Builds the next admission number for a class, e.g. AST/2026/0001, taking the
+// enrolment year from the class and skipping any number already in use.
+async function nextAdmissionNumber(sql, schoolId, classId) {
+  const [schoolClass] = await sql`
+    SELECT academic_year AS "academicYear"
+    FROM school_classes
+    WHERE school_id = ${schoolId} AND id = ${classId}
+  `;
+  if (!schoolClass) return null;
+  const yearMatch = /^(\d{4})/.exec(schoolClass.academicYear || "");
+  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const sequence = await nextSchoolSequence(sql, schoolId, `admission:${year}`);
+    if (sequence === null) return null;
+    const candidate = `AST/${year}/${String(sequence).padStart(4, "0")}`;
+    const [inUse] = await sql`
+      SELECT EXISTS (
+        SELECT 1 FROM school_students
+        WHERE school_id = ${schoolId} AND admission_number = ${candidate}
+      ) AS used
+    `;
+    if (!inUse?.used) return candidate;
+  }
+  return null;
 }
 
 export async function getSchool() {
@@ -2729,18 +2778,38 @@ export async function createMemberCredentials({ schoolId, role = "teacher", name
 
   if (!credentialEmail) credentialEmail = `${role}-${randomUUID()}@members.aster.local`;
   if (!loginCode) {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const candidate = `${codePrefix}-${randomBytes(8).toString("hex").toUpperCase()}`;
-      const [codeInUse] = await sql`
-        SELECT EXISTS (
-          SELECT 1 FROM school_teacher_setup_credentials WHERE teacher_code = ${candidate}
-          UNION ALL
-          SELECT 1 FROM school_members WHERE teacher_code = ${candidate}
-        ) AS used
-      `;
-      if (!codeInUse?.used) {
-        loginCode = candidate;
-        break;
+    if (role === "teacher") {
+      // Teachers get a short, sequential staff ID (AST-T-0001) instead of a random code.
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        const sequence = await nextSchoolSequence(sql, schoolId, "teacher");
+        if (sequence === null) break;
+        const candidate = `AST-T-${String(sequence).padStart(4, "0")}`;
+        const [codeInUse] = await sql`
+          SELECT EXISTS (
+            SELECT 1 FROM school_teacher_setup_credentials WHERE teacher_code = ${candidate}
+            UNION ALL
+            SELECT 1 FROM school_members WHERE teacher_code = ${candidate}
+          ) AS used
+        `;
+        if (!codeInUse?.used) {
+          loginCode = candidate;
+          break;
+        }
+      }
+    } else {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const candidate = `${codePrefix}-${randomBytes(8).toString("hex").toUpperCase()}`;
+        const [codeInUse] = await sql`
+          SELECT EXISTS (
+            SELECT 1 FROM school_teacher_setup_credentials WHERE teacher_code = ${candidate}
+            UNION ALL
+            SELECT 1 FROM school_members WHERE teacher_code = ${candidate}
+          ) AS used
+        `;
+        if (!codeInUse?.used) {
+          loginCode = candidate;
+          break;
+        }
       }
     }
   }
@@ -3594,11 +3663,13 @@ export async function countSchoolStudents(schoolId, { classId, search }) {
 export async function createSchoolStudent(schoolId, student) {
   const sql = await getReadyDatabase();
   const photoData = student.photoData ?? null;
+  const admissionNumber = student.admissionNumber || await nextAdmissionNumber(sql, schoolId, student.classId);
+  if (!admissionNumber) return null;
   const [created] = await sql`
     INSERT INTO school_students
       (id, school_id, class_id, admission_number, first_name, last_name,
        guardian_email, guardian_phone, photo_data)
-    SELECT ${randomUUID()}, ${schoolId}, c.id, ${student.admissionNumber},
+    SELECT ${randomUUID()}, ${schoolId}, c.id, ${admissionNumber},
            ${student.firstName}, ${student.lastName}, ${student.guardianEmail},
            ${student.guardianPhone}, ${photoData}
     FROM school_classes c
@@ -3613,14 +3684,19 @@ export async function createSchoolStudent(schoolId, student) {
 
 export async function importSchoolStudents(schoolId, classId, students) {
   const sql = await getReadyDatabase();
-  const records = students.map((student) => ({
-    id: randomUUID(),
-    admission_number: student.admissionNumber,
-    first_name: student.firstName,
-    last_name: student.lastName,
-    guardian_email: student.guardianEmail,
-    guardian_phone: student.guardianPhone,
-  }));
+  const records = [];
+  for (const student of students) {
+    const admissionNumber = student.admissionNumber || await nextAdmissionNumber(sql, schoolId, classId);
+    if (!admissionNumber) return { error: "class" };
+    records.push({
+      id: randomUUID(),
+      admission_number: admissionNumber,
+      first_name: student.firstName,
+      last_name: student.lastName,
+      guardian_email: student.guardianEmail,
+      guardian_phone: student.guardianPhone,
+    });
+  }
   const [result] = await sql`
     WITH input AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb)
@@ -3682,7 +3758,7 @@ export async function updateSchoolStudent(schoolId, studentId, student) {
     WITH updated AS (
       UPDATE school_students st
       SET class_id = c.id,
-          admission_number = ${student.admissionNumber},
+          admission_number = COALESCE(NULLIF(${student.admissionNumber}, ''), st.admission_number),
           first_name = ${student.firstName},
           last_name = ${student.lastName},
           photo_data = COALESCE(${photoData}, st.photo_data),

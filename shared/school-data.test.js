@@ -89,7 +89,14 @@ test("parses student CSV rows, quoted values, and optional guardian contacts", (
 
 test("rejects malformed, duplicate, and oversized student CSV imports", () => {
   assert.match(parseStudentCsv('firstName,lastName,admissionNumber\n"Ada,Okafor,AST/001').errors[0].message, /quoted value/);
-  assert.match(parseStudentCsv("firstName,lastName\nAda,Okafor").errors[0].message, /admissionNumber/);
+  assert.match(parseStudentCsv("lastName\nOkafor").errors[0].message, /firstName/);
+  assert.deepEqual(parseStudentCsv("firstName,lastName\nAda,Okafor").students, [{
+    firstName: "Ada",
+    lastName: "Okafor",
+    admissionNumber: "",
+    guardianEmail: null,
+    guardianPhone: null,
+  }]);
   assert.match(
     parseStudentCsv("firstName,lastName,admissionNumber\nAda,One,AST/001\nBea,Two,ast/001").errors[0].message,
     /duplicated in this file/,

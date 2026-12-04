@@ -130,7 +130,7 @@ app.post("/api/auth/teacher-login", async (request, response) => {
     ? request.body.teacherCode.trim().toUpperCase()
     : "";
   const password = typeof request.body?.password === "string" ? request.body.password : "";
-  if (!/^(TCH|STU|PAR)-[A-F0-9]{16}$/.test(teacherCode) || password.length < 8 || password.length > 128) {
+  if (!/^(AST-T-\d{4,}|STU-[A-F0-9]{16}|PAR-[A-F0-9]{16})$/.test(teacherCode) || password.length < 8 || password.length > 128) {
     return response.status(400).json({ error: "Enter the school ID and password exactly as provided." });
   }
 
@@ -1333,7 +1333,7 @@ app.post("/api/school/students", requireAuth, async (request, response) => {
     return response.status(400).json({
       error: !photo.valid
         ? "Choose a profile photo that can be optimized to 128 by 128 pixels and 16 KB."
-        : "Enter the student's name, admission number, and a valid class.",
+        : "Enter the student's first and last name and choose a valid class.",
     });
   }
 
@@ -1356,7 +1356,7 @@ app.post("/api/school/students/import", requireAuth, async (request, response) =
   const studentImport = normalizeStudentImportInput(request.body);
   if (!isUuid(schoolId) || !studentImport) {
     return response.status(400).json({
-      error: "Provide a valid class and between one and 200 students with unique admission numbers.",
+      error: "Provide a valid class and between one and 200 students.",
     });
   }
 
@@ -1396,7 +1396,7 @@ app.put("/api/school/students/:studentId", requireAuth, async (request, response
     return response.status(400).json({
       error: !photo.valid
         ? "Choose a profile photo that can be optimized to 128 by 128 pixels and 16 KB."
-        : "Enter the student's name, admission number, and a valid class.",
+        : "Enter the student's first and last name and choose a valid class.",
     });
   }
 

@@ -103,7 +103,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
   async function submit(event) {
     event.preventDefault();
     const teacherCode = email.trim().toUpperCase();
-    if (/^(TCH|STU|PAR)-/.test(teacherCode)) {
+    if (/^(AST-T-|STU-|PAR-)/.test(teacherCode)) {
       setPending(true);
       setError("");
       setMessage("");
@@ -199,8 +199,8 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
     setError("");
     setMessage("");
     try {
-      if (/^TCH-/i.test(email.trim())) {
-        throw new Error("Teacher passwords are managed by the school administrator. Ask them to reissue your staff password.");
+      if (/^(AST-T-|STU-|PAR-)/i.test(email.trim())) {
+        throw new Error("School IDs are managed by your school. Ask an administrator or teacher to reissue your password.");
       }
       if (!authClient) throw new Error("Password reset is unavailable because Neon Auth is not configured.");
       const result = await authClient.requestPasswordReset({
@@ -208,7 +208,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
         redirectTo: window.location.origin,
       });
       if (result.error) throw new Error(result.error.message || "Could not send the reset link.");
-      setMessage("If an account exists for that sign-in ID, a reset link is on its way. Check the email address on the teacher account.");
+      setMessage("If an account exists for that sign-in ID, a reset link is on its way. Check the email address on the account.");
     } catch (requestError) {
       setError(requestError.message || "We couldn’t send a reset link. Please try again.");
     } finally {
@@ -295,7 +295,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
         ) : (
           <form className="auth-form" onSubmit={submit}>
             <label className="field-label" htmlFor="authEmail">Email address or school ID</label>
-            <input className="text-input" id="authEmail" type="text" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@school.com or TCH-…" />
+            <input className="text-input" id="authEmail" type="text" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@school.com or AST-T-0001" />
             <label className="field-label" htmlFor="authPassword">Password</label>
             <div className="password-field">
               <input className="text-input" id="authPassword" type={showPassword ? "text" : "password"} autoComplete="current-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} />

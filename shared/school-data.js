@@ -223,7 +223,7 @@ export function normalizeStudentInput(body = {}) {
     || firstName.length > 80
     || lastName.length < 1
     || lastName.length > 80
-    || !admissionNumberPattern.test(admissionNumber)
+    || (admissionNumber && !admissionNumberPattern.test(admissionNumber))
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(classId)
     || (guardianEmail && (guardianEmail.length > 254 || !emailPattern.test(guardianEmail)))
     || guardianPhone.length > 24
@@ -337,7 +337,7 @@ export function parseStudentCsv(text) {
       columnIndexes.set(field, index);
     }
   });
-  for (const requiredField of ["firstName", "lastName", "admissionNumber"]) {
+  for (const requiredField of ["firstName", "lastName"]) {
     if (!columnIndexes.has(requiredField)) {
       errors.push({ line: headerRecord.line, message: `Add the required ${requiredField} column.` });
     }
@@ -368,12 +368,14 @@ export function parseStudentCsv(text) {
       });
       continue;
     }
-    const admissionKey = student.admissionNumber.toLowerCase();
-    if (seenAdmissionNumbers.has(admissionKey)) {
-      errors.push({ line: record.line, message: `Admission number ${student.admissionNumber} is duplicated in this file.` });
-      continue;
+    if (student.admissionNumber) {
+      const admissionKey = student.admissionNumber.toLowerCase();
+      if (seenAdmissionNumbers.has(admissionKey)) {
+        errors.push({ line: record.line, message: `Admission number ${student.admissionNumber} is duplicated in this file.` });
+        continue;
+      }
+      seenAdmissionNumbers.add(admissionKey);
     }
-    seenAdmissionNumbers.add(admissionKey);
     students.push({
       firstName: student.firstName,
       lastName: student.lastName,
@@ -402,8 +404,11 @@ export function normalizeStudentImportInput(body = {}) {
   const admissions = new Set();
   for (const item of body.students) {
     const student = normalizeStudentInput({ ...item, classId: body.classId });
-    if (!student || admissions.has(student.admissionNumber)) return null;
-    admissions.add(student.admissionNumber);
+    if (!student) return null;
+    if (student.admissionNumber) {
+      if (admissions.has(student.admissionNumber)) return null;
+      admissions.add(student.admissionNumber);
+    }
     students.push(student);
   }
   return { classId: body.classId, students };
