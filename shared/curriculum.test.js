@@ -6,10 +6,13 @@ import {
   getNextGradeForSchool,
   normalizeEducationalLevelSelection,
   normalizeSubjectSelection,
+  seniorSecondaryCoreSubjects,
+  seniorSecondaryStreams,
 } from "./curriculum.js";
 
 test("accepts one or more supported educational levels", () => {
   assert.deepEqual(normalizeEducationalLevelSelection(["primary", "seniorSecondary"]), ["primary", "seniorSecondary"]);
+  assert.deepEqual(normalizeEducationalLevelSelection(["earlyYears", "primary", "juniorSecondary", "seniorSecondary"]), ["earlyYears", "primary", "juniorSecondary", "seniorSecondary"]);
   assert.deepEqual(normalizeEducationalLevelSelection(["juniorSecondary"]), ["juniorSecondary"]);
 });
 
@@ -20,8 +23,9 @@ test("rejects empty, duplicate, or unsupported educational levels", () => {
   assert.equal(normalizeEducationalLevelSelection("primary"), null);
 });
 
-test("provides subject options for every primary, junior, and senior grade", () => {
+test("provides subject options for every early years, primary, junior, and senior grade", () => {
   const grades = [
+    ...curriculumGrades.earlyYears,
     ...curriculumGrades.primary,
     ...curriculumGrades.juniorSecondary,
     ...curriculumGrades.seniorSecondary,
@@ -34,10 +38,28 @@ test("provides subject options for every primary, junior, and senior grade", () 
   }
 });
 
+test("groups the senior secondary subject bank by science, arts, and commerce stream", () => {
+  const catalogue = new Set(curriculumByGrade["SSS 1"]);
+  for (const subject of seniorSecondaryCoreSubjects) {
+    assert.ok(catalogue.has(subject) && curriculumByGrade["SSS 3"].includes(subject));
+  }
+  assert.deepEqual(Object.keys(seniorSecondaryStreams).sort(), ["arts", "commerce", "science"]);
+  for (const subjects of Object.values(seniorSecondaryStreams)) {
+    assert.ok(subjects.length > 0);
+    assert.equal(new Set(subjects).size, subjects.length);
+    for (const subject of subjects) assert.ok(catalogue.has(subject));
+  }
+  assert.ok(seniorSecondaryStreams.science.includes("Physics"));
+  assert.ok(seniorSecondaryStreams.arts.includes("Literature in English"));
+  assert.ok(seniorSecondaryStreams.commerce.includes("Financial Accounting"));
+});
+
 test("advances students only into the next grade of an enabled school level", () => {
-  assert.equal(getNextGradeForSchool("Primary 5", ["primary"]), "Primary 6");
-  assert.equal(getNextGradeForSchool("Primary 6", ["primary", "juniorSecondary"]), "JSS 1");
-  assert.equal(getNextGradeForSchool("Primary 6", ["primary", "seniorSecondary"]), null);
+  assert.equal(getNextGradeForSchool("Nursery 2", ["earlyYears"]), null);
+  assert.equal(getNextGradeForSchool("Nursery 2", ["earlyYears", "primary"]), "Primary 1");
+  assert.equal(getNextGradeForSchool("Primary 5", ["primary"]), null);
+  assert.equal(getNextGradeForSchool("Primary 5", ["primary", "juniorSecondary"]), "JSS 1");
+  assert.equal(getNextGradeForSchool("Primary 5", ["primary", "seniorSecondary"]), null);
   assert.equal(getNextGradeForSchool("SSS 3", ["seniorSecondary"]), null);
   assert.equal(getNextGradeForSchool("Unknown", ["primary"]), null);
 });

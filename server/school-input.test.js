@@ -50,7 +50,27 @@ test("normalizes school levels and grade-specific subject selections", () => {
         "Primary 3": [],
         "Primary 4": [],
         "Primary 5": [],
-        "Primary 6": [],
+      },
+    },
+  );
+});
+
+test("normalizes early years levels with their grade subjects", () => {
+  assert.deepEqual(
+    normalizeSchoolCurriculumInput({
+      levelCodes: ["earlyYears"],
+      subjectsByGrade: {
+        "Pre-Nursery": ["Number Work", "Rhymes and Songs"],
+        "Nursery 1": [],
+        "Nursery 2": [],
+      },
+    }),
+    {
+      levelCodes: ["earlyYears"],
+      subjectsByGrade: {
+        "Pre-Nursery": ["Number Work", "Rhymes and Songs"],
+        "Nursery 1": [],
+        "Nursery 2": [],
       },
     },
   );

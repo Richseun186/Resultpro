@@ -1,10 +1,12 @@
 export const curriculumGrades = {
-  primary: ["Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6"],
+  earlyYears: ["Pre-Nursery", "Nursery 1", "Nursery 2"],
+  primary: ["Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5"],
   juniorSecondary: ["JSS 1", "JSS 2", "JSS 3"],
   seniorSecondary: ["SSS 1", "SSS 2", "SSS 3"],
 };
 
 export const curriculumLevels = [
+  { code: "earlyYears", label: "Early years", grades: curriculumGrades.earlyYears },
   { code: "primary", label: "Primary school", grades: curriculumGrades.primary },
   { code: "juniorSecondary", label: "Junior secondary school", grades: curriculumGrades.juniorSecondary },
   { code: "seniorSecondary", label: "Senior secondary school", grades: curriculumGrades.seniorSecondary },
@@ -32,7 +34,70 @@ export function normalizeEducationalLevelSelection(levelCodes) {
   return levelCodes;
 }
 
+export const seniorSecondaryCoreSubjects = [
+  "English Language",
+  "Mathematics",
+  "Civic Education",
+  "Computer Studies",
+  "Nigerian Language",
+];
+
+export const seniorSecondaryStreams = {
+  science: [
+    "Biology",
+    "Chemistry",
+    "Physics",
+    "Further Mathematics",
+    "Agricultural Science",
+    "Food and Nutrition",
+    "Technical Drawing",
+    "Geography",
+    "Data Processing",
+  ],
+  arts: [
+    "Literature in English",
+    "Government",
+    "History",
+    "Christian Religious Studies",
+    "Islamic Religious Studies",
+    "Geography",
+    "Visual Arts",
+    "Music",
+    "French",
+  ],
+  commerce: [
+    "Financial Accounting",
+    "Commerce",
+    "Economics",
+    "Government",
+    "Office Practice",
+    "Data Processing",
+  ],
+};
+
+const seniorSecondarySubjects = [
+  ...new Set([
+    ...seniorSecondaryCoreSubjects,
+    ...Object.values(seniorSecondaryStreams).flat(),
+  ]),
+];
+
 const subjectsByBand = {
+  earlyYears: [
+    "English Language",
+    "Number Work",
+    "Handwriting",
+    "Rhymes and Songs",
+    "Health Habits",
+    "Social Habits",
+    "Basic Science",
+    "Creative Arts",
+    "Physical and Health Education",
+    "Christian Religious Studies",
+    "Islamic Religious Studies",
+    "Computer Studies",
+    "French",
+  ],
   primary: [
     "English Studies",
     "Mathematics",
@@ -66,36 +131,11 @@ const subjectsByBand = {
     "French",
     "Arabic",
   ],
-  seniorSecondary: [
-    "English Language",
-    "Mathematics",
-    "Civic Education",
-    "Biology",
-    "Chemistry",
-    "Physics",
-    "Agricultural Science",
-    "Economics",
-    "Geography",
-    "Government",
-    "History",
-    "Literature in English",
-    "Christian Religious Studies",
-    "Islamic Religious Studies",
-    "Financial Accounting",
-    "Commerce",
-    "Further Mathematics",
-    "Computer Studies",
-    "Data Processing",
-    "French",
-    "Nigerian Language",
-    "Food and Nutrition",
-    "Technical Drawing",
-    "Visual Arts",
-    "Music",
-  ],
+  seniorSecondary: seniorSecondarySubjects,
 };
 
 const gradeBands = [
+  [curriculumGrades.earlyYears, "earlyYears"],
   [curriculumGrades.primary, "primary"],
   [curriculumGrades.juniorSecondary, "juniorSecondary"],
   [curriculumGrades.seniorSecondary, "seniorSecondary"],
