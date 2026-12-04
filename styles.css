@@ -88,9 +88,27 @@
    -------------------------------------------------------------------------- */
 * { box-sizing: border-box; }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
+
+/* Guard against horizontal overflow from wide content on small screens.
+   `clip` (not `hidden`) keeps `position: sticky` topbars working. */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
   background:
     radial-gradient(ellipse at 86% -12%, var(--bg-glow-a), transparent 38rem),
     radial-gradient(ellipse at 4% 96%, var(--bg-glow-b), transparent 36rem),
@@ -107,7 +125,7 @@ h1, h2, h3, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; }
 a { color: inherit; }
-img { max-width: 100%; }
+img, video, svg, canvas { max-width: 100%; }
 
 ::selection { background: rgb(106 211 145 / 30%); color: #fff; }
 
@@ -195,7 +213,7 @@ textarea:focus-visible {
 /* --------------------------------------------------------------------------
    4. App shell — sidebar & topbar
    -------------------------------------------------------------------------- */
-.app-shell { min-height: 100vh; }
+.app-shell { min-height: 100vh; min-height: 100dvh; }
 
 .sidebar {
   position: fixed;
@@ -451,7 +469,7 @@ textarea:focus-visible {
   backdrop-filter: blur(2px);
 }
 
-.main-content { min-width: 0; margin-left: 252px; min-height: 100vh; }
+.main-content { min-width: 0; margin-left: 252px; min-height: 100vh; min-height: 100dvh; }
 
 .topbar {
   position: sticky;
@@ -1417,6 +1435,7 @@ tbody tr:last-child td { border-bottom: 0; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(360px, 430px);
   min-height: 100vh;
+  min-height: 100dvh;
   align-content: center;
   justify-items: stretch;
   gap: clamp(40px, 8vw, 112px);
@@ -1508,6 +1527,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .session-restore-shell {
   display: grid;
   min-height: 100vh;
+  min-height: 100dvh;
   place-items: center;
   padding: 24px;
   background:
@@ -2115,6 +2135,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .demo-mode {
   display: grid;
   min-height: 100vh;
+  min-height: 100dvh;
   grid-template-columns: 250px minmax(0, 1fr);
   background: var(--bg);
   color: var(--ink);
@@ -2124,6 +2145,7 @@ tbody tr:last-child td { border-bottom: 0; }
   top: 0;
   display: flex;
   height: 100vh;
+  height: 100dvh;
   min-height: 620px;
   flex-direction: column;
   padding: 24px 16px 15px;
@@ -3893,6 +3915,108 @@ tbody tr:last-child td { border-bottom: 0; }
   .scene-card,
   .scene-node { transform: none !important; }
   .education-bg__item { opacity: .24; }
+}
+
+/* --------------------------------------------------------------------------
+   31. Mobile & touch hardening
+   Global, always-on guardrails so every screen stays usable and contained on
+   phones, notched devices, and landscape — regardless of future component
+   edits. Keep new full-width elements inside these rules.
+   -------------------------------------------------------------------------- */
+
+/* Horizontal scrollers get momentum + contained overscroll on touch */
+.table-scroll,
+.student-import-table,
+.demo-table-wrap,
+.demo-report-table-wrap,
+.demo-navigation,
+.explainer-chapters,
+.academic-rollover-table,
+.assessment-marks-table { -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+
+/* Remove the legacy 300ms tap delay without disabling pinch-zoom elsewhere */
+button,
+a,
+label,
+[role="button"],
+input,
+select,
+summary { touch-action: manipulation; }
+
+/* Long unbroken strings (emails, admission numbers, school names) wrap
+   instead of forcing horizontal scroll. */
+.person-name-cell,
+.user-copy,
+.school-switcher-copy,
+.student-cell,
+.teacher-cell,
+.breadcrumb,
+.invitation-link,
+.notification-popover *,
+.auth-card *,
+.page-subtitle,
+.panel-heading p { overflow-wrap: anywhere; }
+
+/* Menus and popovers must never spill past the viewport edge */
+.role-menu {
+  right: 0;
+  max-width: calc(100vw - 20px);
+}
+.notification-popover { right: 0; }
+
+/* Safe-area insets for notched / full-screen mobile browsers */
+@supports (padding: max(0px)) {
+  .sidebar { padding-left: max(16px, env(safe-area-inset-left)); }
+  .demo-sidebar { padding-left: max(16px, env(safe-area-inset-left)); }
+  .page-content { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .session-restore-shell { padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+}
+
+/* Phones: prevent iOS Safari from auto-zooming form fields on focus */
+@media (max-width: 680px) {
+  input,
+  select,
+  textarea { font-size: 16px; }
+
+  .topbar {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .demo-topbar {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .role-menu { right: 0; }
+
+  /* Keep tap targets comfortable */
+  .nav-item { min-height: 46px; }
+  .role-select,
+  .topbar-video,
+  .topbar-signout,
+  .icon-button { min-height: 40px; }
+  .quiet-action,
+  .inline-action,
+  .row-more,
+  .text-link { min-height: 40px; }
+}
+
+@media (max-width: 900px) {
+  .topbar {
+    padding-left: max(22px, env(safe-area-inset-left));
+    padding-right: max(22px, env(safe-area-inset-right));
+  }
+}
+
+/* Landscape phones & short viewports: keep dialogs and the shell scrollable */
+@media (max-height: 520px) and (orientation: landscape) {
+  .modal { max-height: calc(100dvh - 12px); }
+  .explainer { max-height: calc(100dvh - 12px); }
+  .explainer-screen { min-height: 200px; padding-top: 22px; padding-bottom: 92px; }
+  .auth-shell { min-height: auto; padding: 14px 20px; align-content: start; }
+  .session-restore-shell { padding: 14px; }
+  .sidebar { padding-top: 12px; padding-bottom: 12px; }
+  .demo-sidebar { min-height: 0; padding-top: 14px; padding-bottom: 14px; }
+  .page-content { padding-top: 20px; }
 }
 
 /* __SECTION_END__ */
