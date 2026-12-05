@@ -73,6 +73,28 @@ test("normalizes admission details and optional guardian contacts", () => {
   assert.equal(normalizeStudentInput(null), null);
 });
 
+test("normalizes senior-secondary stream and subjects on a student record", () => {
+  const student = {
+    firstName: "Ada",
+    lastName: "Okafor",
+    classId: "123e4567-e89b-42d3-a456-426614174000",
+    stream: "science",
+    subjects: [" Biology ", "Physics"],
+  };
+  assert.deepEqual(normalizeStudentInput(student), {
+    firstName: "Ada",
+    lastName: "Okafor",
+    admissionNumber: "",
+    classId: student.classId,
+    guardianEmail: null,
+    guardianPhone: null,
+    stream: "science",
+    subjects: ["Biology", "Physics"],
+  });
+  assert.equal(normalizeStudentInput({ ...student, stream: "unknown" }), null);
+  assert.equal(normalizeStudentInput({ ...student, subjects: ["Biology", "Biology"] }), null);
+});
+
 test("parses student CSV rows, quoted values, and optional guardian contacts", () => {
   const parsed = parseStudentCsv(
     "\uFEFFfirstName,lastName,admissionNumber,guardianEmail,guardianPhone\r\n"

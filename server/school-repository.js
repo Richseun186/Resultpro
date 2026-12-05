@@ -1896,6 +1896,26 @@ export async function applySchoolAcademicRollover(schoolId, userId, rollover) {
           AS "updatedCount"
         FROM moved_students
       `,
+      sql`
+        DELETE FROM school_student_subjects enrolled
+        USING school_students st, school_classes c
+        WHERE enrolled.school_id = ${schoolId}
+          AND enrolled.student_id = st.id
+          AND st.school_id = ${schoolId}
+          AND c.school_id = st.school_id
+          AND c.id = st.class_id
+          AND c.academic_year = ${rollover.targetAcademicYear}
+          AND st.is_active
+          AND EXISTS (
+            SELECT 1 FROM school_academic_rollovers
+            WHERE id = ${rolloverId}
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM school_class_subjects offered
+            WHERE offered.class_id = c.id
+              AND offered.subject_name = enrolled.subject_name
+          )
+      `,
     ]);
     const [result] = results[5];
     return {
@@ -3351,6 +3371,17 @@ export async function createSchoolAssessment(schoolId, creatorUserId, assessment
                  SELECT COUNT(*)::int FROM school_students st
                  WHERE st.school_id = c.school_id
                    AND st.class_id = c.id AND st.is_active
+                   AND (
+                     NOT EXISTS (
+                       SELECT 1 FROM school_student_subjects ex
+                       WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+                     )
+                     OR EXISTS (
+                       SELECT 1 FROM school_student_subjects ex
+                       WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+                         AND ex.subject_name = ${assessment.subject}
+                     )
+                   )
                ) AS student_count
         FROM locked_class c
         JOIN school_class_subjects cs
@@ -3422,8 +3453,21 @@ export async function createSchoolAssessment(schoolId, creatorUserId, assessment
       WHERE c.school_id = ${schoolId} AND c.id = ${assessment.classId}
     ) AS assigned,
     EXISTS (
-      SELECT 1 FROM school_students
-      WHERE school_id = ${schoolId} AND class_id = ${assessment.classId} AND is_active
+      SELECT 1 FROM school_students st
+      WHERE st.school_id = ${schoolId}
+        AND st.class_id = ${assessment.classId}
+        AND st.is_active
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM school_student_subjects ex
+            WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+          )
+          OR EXISTS (
+            SELECT 1 FROM school_student_subjects ex
+            WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+              AND ex.subject_name = ${assessment.subject}
+          )
+        )
     ) AS has_active_students,
     EXISTS (
       SELECT 1 FROM school_assessments
@@ -3473,7 +3517,21 @@ export async function getSchoolAssessment(schoolId, assessmentId, teacherUserId 
     FROM school_assessment_marks m
     JOIN school_students st
       ON st.school_id = m.school_id AND st.id = m.student_id
+    JOIN school_assessments a
+      ON a.school_id = m.school_id AND a.id = m.assessment_id
     WHERE m.school_id = ${schoolId} AND m.assessment_id = ${assessmentId}
+      AND (
+        st.class_id <> a.class_id
+        OR NOT EXISTS (
+          SELECT 1 FROM school_student_subjects enrolled
+          WHERE enrolled.school_id = st.school_id AND enrolled.student_id = st.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM school_student_subjects enrolled
+          WHERE enrolled.school_id = st.school_id AND enrolled.student_id = st.id
+            AND enrolled.subject_name = a.subject_name
+        )
+      )
     ORDER BY st.last_name, st.first_name, st.admission_number
   `;
   return { assessment, students };
@@ -3742,6 +3800,71 @@ export async function countSchoolStudents(schoolId, { classId, subject, search }
 // `subjects` value leaves enrolment untouched; an empty array clears it, which
 // means "takes every subject offered by the class". Only senior-secondary
 // (streamed) students ever hold explicit enrolment rows.
+async function areSubjectsOfferedByClass(sql, classId, subjects) {
+  if (!subjects?.length) return true;
+  const records = subjects.map((subject_name) => ({ subject_name }));
+  const [invalid] = await sql`
+    SELECT EXISTS (
+      SELECT 1
+      FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS item(subject_name text)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM school_class_subjects cs
+        WHERE cs.class_id = ${classId} AND cs.subject_name = item.subject_name
+      )
+    ) AS invalid
+  `;
+  return !invalid.invalid;
+}
+
+async function syncStudentAssessmentRoster(sql, schoolId, studentId, classId) {
+  await sql`
+    DELETE FROM school_assessment_marks marks
+    USING school_assessments assessment
+    WHERE marks.school_id = ${schoolId}
+      AND marks.student_id = ${studentId}
+      AND assessment.school_id = marks.school_id
+      AND assessment.id = marks.assessment_id
+      AND assessment.class_id = ${classId}
+      AND assessment.status IN ('draft', 'returned')
+      AND EXISTS (
+        SELECT 1 FROM school_student_subjects enrolled
+        WHERE enrolled.school_id = ${schoolId} AND enrolled.student_id = ${studentId}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM school_student_subjects enrolled
+        WHERE enrolled.school_id = ${schoolId}
+          AND enrolled.student_id = ${studentId}
+          AND enrolled.subject_name = assessment.subject_name
+      )
+  `;
+  await sql`
+    INSERT INTO school_assessment_marks (school_id, assessment_id, student_id)
+    SELECT ${schoolId}, assessment.id, st.id
+    FROM school_assessments assessment
+    JOIN school_students st
+      ON st.school_id = assessment.school_id
+      AND st.id = ${studentId}
+      AND st.class_id = assessment.class_id
+      AND st.is_active
+    WHERE assessment.school_id = ${schoolId}
+      AND assessment.class_id = ${classId}
+      AND assessment.status IN ('draft', 'returned')
+      AND (
+        NOT EXISTS (
+          SELECT 1 FROM school_student_subjects enrolled
+          WHERE enrolled.school_id = ${schoolId} AND enrolled.student_id = st.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM school_student_subjects enrolled
+          WHERE enrolled.school_id = ${schoolId}
+            AND enrolled.student_id = st.id
+            AND enrolled.subject_name = assessment.subject_name
+        )
+      )
+    ON CONFLICT (assessment_id, student_id) DO NOTHING
+  `;
+}
+
 async function syncStudentSubjects(sql, schoolId, studentId, subjects, stream) {
   const [student] = await sql`
     SELECT st.class_id AS "classId", c.grade
@@ -3762,19 +3885,21 @@ async function syncStudentSubjects(sql, schoolId, studentId, subjects, stream) {
     DELETE FROM school_student_subjects
     WHERE school_id = ${schoolId} AND student_id = ${studentId}
   `;
-  if (!streamed || !subjects.length) return;
-  const records = subjects.map((subject) => ({ subject_name: subject }));
-  await sql`
-    INSERT INTO school_student_subjects (school_id, student_id, subject_name)
-    SELECT ${schoolId}, ${studentId}, item.subject_name
-    FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS item(subject_name text)
-    WHERE EXISTS (
-      SELECT 1
-      FROM school_class_subjects cs
-      WHERE cs.class_id = ${student.classId} AND cs.subject_name = item.subject_name
-    )
-    ON CONFLICT (school_id, student_id, subject_name) DO NOTHING
-  `;
+  if (streamed && subjects.length) {
+    const records = subjects.map((subject) => ({ subject_name: subject }));
+    await sql`
+      INSERT INTO school_student_subjects (school_id, student_id, subject_name)
+      SELECT ${schoolId}, ${studentId}, item.subject_name
+      FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS item(subject_name text)
+      WHERE EXISTS (
+        SELECT 1
+        FROM school_class_subjects cs
+        WHERE cs.class_id = ${student.classId} AND cs.subject_name = item.subject_name
+      )
+      ON CONFLICT (school_id, student_id, subject_name) DO NOTHING
+    `;
+  }
+  await syncStudentAssessmentRoster(sql, schoolId, studentId, student.classId);
 }
 
 export async function listClassSubjectEnrolment(schoolId, classId) {
@@ -3811,6 +3936,11 @@ export async function saveClassSubjectEnrolment(schoolId, classId, entries) {
     SELECT id FROM school_classes WHERE school_id = ${schoolId} AND id = ${classId}
   `;
   if (!schoolClass) return null;
+  for (const entry of entries) {
+    if (!(await areSubjectsOfferedByClass(sql, classId, entry.subjects))) {
+      return { error: "subjects" };
+    }
+  }
   const members = await sql`
     SELECT id FROM school_students WHERE school_id = ${schoolId} AND class_id = ${classId}
   `;
@@ -3826,6 +3956,9 @@ export async function saveClassSubjectEnrolment(schoolId, classId, entries) {
 
 export async function createSchoolStudent(schoolId, student) {
   const sql = await getReadyDatabase();
+  if (!(await areSubjectsOfferedByClass(sql, student.classId, student.subjects))) {
+    return { error: "subjects" };
+  }
   const photoData = student.photoData ?? null;
   const admissionNumber = student.admissionNumber || await nextAdmissionNumber(sql, schoolId, student.classId);
   if (!admissionNumber) return null;
@@ -3845,6 +3978,9 @@ export async function createSchoolStudent(schoolId, student) {
   `;
   if (!created) return null;
   await syncStudentSubjects(sql, schoolId, created.id, student.subjects ?? null, student.stream ?? null);
+  if (student.subjects == null) {
+    await syncStudentAssessmentRoster(sql, schoolId, created.id, student.classId);
+  }
   return created;
 }
 
@@ -3914,11 +4050,17 @@ export async function importSchoolStudents(schoolId, classId, students) {
   if (result.existingAdmissions.length) {
     return { error: "existing", admissions: result.existingAdmissions };
   }
+  for (const student of records) {
+    await syncStudentAssessmentRoster(sql, schoolId, student.id, classId);
+  }
   return { importedCount: result.importedCount };
 }
 
 export async function updateSchoolStudent(schoolId, studentId, student) {
   const sql = await getReadyDatabase();
+  if (!(await areSubjectsOfferedByClass(sql, student.classId, student.subjects))) {
+    return { error: "subjects" };
+  }
   const photoData = student.photoData ?? null;
   const [updated] = await sql`
     WITH updated AS (

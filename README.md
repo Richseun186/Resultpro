@@ -76,11 +76,14 @@ The browser calls the Render API directly. The API allows the production fronten
 - `GET /api/school/subjects` — list saved grade subjects for a school member
 - `PUT /api/school/subjects` — replace a grade's subjects (school administrators only)
 - `GET /api/school/classes` — list school classes for a member
+- `GET /api/school/educational-levels` — read configured school levels (administrators and teachers)
+- `PUT /api/school/educational-levels` — configure enabled school levels (school administrators only)
 - `GET /api/school/attendance?classId=:classId&date=YYYY-MM-DD` — load the active class roster and saved attendance for a school day
 - `GET /api/school/attendance/report?classId=:classId&from=YYYY-MM-DD&to=YYYY-MM-DD` — summarize student attendance counts over a range of up to 366 days
 - `PUT /api/school/attendance` — save complete daily attendance for a class (school administrators and assigned teachers)
 - `POST /api/school/classes` — create a class using saved grade subjects and an existing academic session (school administrators only)
 - `DELETE /api/school/classes/:classId` — delete an empty class without published results (school administrators only)
+- `GET /api/school/classes/:classId/subject-enrolment` and `PUT /api/school/classes/:classId/subject-enrolment` — view or save per-student stream/subject selections for senior-secondary classes (school administrators only; other levels take all class subjects)
 - `GET /api/school/teaching-assignments` — list all assignments and accepted teachers for admins; teachers only see their own assignments
 - `PUT /api/school/classes/:classId/teaching-assignments` — assign or reassign a teacher to a class subject (school administrators only)
 - `DELETE /api/school/teaching-assignments/:assignmentId` — remove an assignment (school administrators only)
@@ -94,6 +97,7 @@ The browser calls the Render API directly. The API allows the production fronten
 - `GET /api/school/grading-settings` — read the school’s grade bands and class-position rules (school administrators only)
 - `PUT /api/school/grading-settings` — save grade bands and class-position rules for future publications (school administrators only)
 - `GET /api/school/my-results` — list only the authenticated student's results or the explicitly linked children’s results for a verified parent account
+- `GET /api/school/notifications` and `POST /api/school/notifications/:notificationId/read` — list or mark the signed-in student's result notifications as read
 - `GET /api/school/assessments/:assessmentId/marks` — view the assessment's saved roster and marks
 - `PUT /api/school/assessments/:assessmentId/marks` — save draft marks for rostered students (assigned teacher only)
 - `POST /api/school/assessments/:assessmentId/submit` — submit complete marks for administrator review (assigned teacher only)
@@ -103,7 +107,7 @@ The browser calls the Render API directly. The API allows the production fronten
 - `POST /api/school/students/import` — atomically import 1–200 students into one school class (school administrators only; JSON body: `{ "classId": "<class UUID>", "students": [{ "firstName": "...", "lastName": "...", "admissionNumber": "...", "guardianEmail": "...", "guardianPhone": "..." }] }`)
 - `PUT /api/school/students/:studentId` — update a student record (school administrators only)
 - `PATCH /api/school/students/:studentId/status` — archive or reactivate a student (school administrators only)
-- `POST /api/school/teacher-credentials` — create a teacher profile and generate permanent sign-in credentials (school administrators only; the plaintext password is returned once and emailed to the administrator)
+- `POST /api/school/teacher-credentials` — create a teacher profile or issue a student/parent portal login (school administrators only; the plaintext password is returned once)
 - `POST /api/auth/teacher-login` — authenticate with a teacher ID and password and issue a teacher session
 - `GET /api/auth/session` — restore the authenticated user or teacher session
 - `POST /api/auth/teacher-logout` — revoke the active teacher session

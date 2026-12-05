@@ -822,6 +822,9 @@ app.put("/api/school/classes/:classId/subject-enrolment", requireAuth, async (re
       return response.status(403).json({ error: "Only a school administrator can manage subject enrolment." });
     }
     const result = await saveClassSubjectEnrolment(schoolId, classId, enrolment.entries);
+    if (result?.error === "subjects") {
+      return response.status(400).json({ error: "Choose only subjects offered by this class." });
+    }
     if (!result) return response.status(404).json({ error: "Class not found in this school." });
     return response.json({ savedCount: result.savedCount });
   } catch (error) {
@@ -1173,7 +1176,7 @@ app.post("/api/school/assessments", requireAuth, async (request, response) => {
       return response.status(400).json({ error: "Assign a teacher to this class and subject before creating an assessment." });
     }
     if (result.error === "students") {
-      return response.status(400).json({ error: "Enrol at least one active student in this class before creating an assessment." });
+      return response.status(400).json({ error: "Enrol at least one active student in this subject before creating an assessment." });
     }
     if (result.error === "published") {
       return response.status(409).json({ error: "This class and term are published. Create no further assessments for a published term." });
@@ -1402,10 +1405,13 @@ app.post("/api/school/students", requireAuth, async (request, response) => {
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    if (!["admin", "teacher"].includes(membershipRole)) {
-      return response.status(403).json({ error: "Only school staff can enrol students." });
+    if (membershipRole !== "admin") {
+      return response.status(403).json({ error: "Only a school administrator can enrol students." });
     }
     const created = await createSchoolStudent(schoolId, { ...student, photoData: photo.photoData });
+    if (created?.error === "subjects") {
+      return response.status(400).json({ error: "Choose subjects offered by the student's selected class." });
+    }
     if (!created) return response.status(400).json({ error: "Choose a class in this school." });
     return response.status(201).json({ student: created });
   } catch (error) {
@@ -1425,8 +1431,8 @@ app.post("/api/school/students/import", requireAuth, async (request, response) =
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    if (!["admin", "teacher"].includes(membershipRole)) {
-      return response.status(403).json({ error: "Only school staff can import students." });
+    if (membershipRole !== "admin") {
+      return response.status(403).json({ error: "Only a school administrator can import students." });
     }
 
     const result = await importSchoolStudents(schoolId, studentImport.classId, studentImport.students);
@@ -1469,6 +1475,9 @@ app.put("/api/school/students/:studentId", requireAuth, async (request, response
       return response.status(403).json({ error: "Only a school administrator can update student records." });
     }
     const updated = await updateSchoolStudent(schoolId, studentId, { ...student, photoData: photo.photoData });
+    if (updated?.error === "subjects") {
+      return response.status(400).json({ error: "Choose subjects offered by the student's selected class." });
+    }
     if (!updated) return response.status(404).json({ error: "Student or class not found in this school." });
     return response.json({ student: updated });
   } catch (error) {
@@ -1571,8 +1580,7 @@ app.post("/api/school/teacher-credentials", requireAuth, async (request, respons
   try {
     const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
     if (!membershipRole) return response.status(404).json({ error: "School not found." });
-    const allowed = membershipRole === "admin" || (membershipRole === "teacher" && role === "student");
-    if (!allowed) {
+    if (membershipRole !== "admin") {
       return response.status(403).json({ error: "Only a school administrator can issue this login." });
     }
 

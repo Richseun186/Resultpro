@@ -87,7 +87,10 @@ function AuthIllustration() {
 
 export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, resetToken = "", theme = "light", onToggleTheme }) {
   const [recovery, setRecovery] = useState(resetToken ? "reset" : "");
+  const [creatingAccount, setCreatingAccount] = useState(false);
+  const [newAccountVerification, setNewAccountVerification] = useState(false);
   const [email, setEmail] = useState(initialEmail);
+  const [accountName, setAccountName] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -141,9 +144,34 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
       const result = await authClient.signIn.email({ email: loginEmail, password });
       if (result.error) throw new Error(result.error.message || "Authentication failed.");
 
-      await onAuthenticated({ newAccount: false, signInData: result.data });
+      await onAuthenticated({ newAccount: newAccountVerification, signInData: result.data });
+      setNewAccountVerification(false);
     } catch (requestError) {
       setError(requestError.message || "We couldn’t complete that request. Please try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function createAccount(event) {
+    event.preventDefault();
+    setPending(true);
+    setError("");
+    setMessage("");
+    try {
+      if (!authClient) throw new Error("Account creation is unavailable because Neon Auth is not configured.");
+      const result = await authClient.signUp.email({
+        name: accountName.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (result.error) throw new Error(result.error.message || "Could not create your account.");
+      setNewAccountVerification(true);
+      setVerifyingEmail(true);
+      setPassword("");
+      setMessage(`A verification code has been sent to ${email.trim()}.`);
+    } catch (requestError) {
+      setError(requestError.message || "We couldn’t create your account. Please try again.");
     } finally {
       setPending(false);
     }
@@ -160,9 +188,10 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
       const session = await authClient.getSession();
       if (session.data?.session?.user?.emailVerified) {
         await onAuthenticated({
-          newAccount: false,
+          newAccount: newAccountVerification,
           signInData: session.data?.session,
         });
+        setNewAccountVerification(false);
       } else {
         setVerifyingEmail(false);
         setPassword("");
@@ -248,7 +277,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
       <section className="auth-card tilt-3d">
         <a className="brand auth-brand" href="/" aria-label="Aster home"><AsterLogoMark /><span className="brand-name">aster<span>.</span></span></a>
         <p className="auth-kicker">YOUR SCHOOL, IN FOCUS</p>
-        <h1>{verifyingEmail ? "Verify your email" : recovery === "reset" ? "Choose a new password" : recovery === "request" ? "Reset your password" : "Welcome back"}</h1>
+        <h1>{verifyingEmail ? "Verify your email" : recovery === "reset" ? "Choose a new password" : recovery === "request" ? "Reset your password" : creatingAccount ? "Create your account" : "Welcome back"}</h1>
         <p className="auth-description">
           {verifyingEmail
             ? `Enter the verification code sent to ${email}.`
@@ -256,7 +285,9 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
               ? "Set a new password for your Aster account to regain access."
               : recovery === "request"
                 ? "For a school ID, ask the school administrator to reissue your permanent password. Aster accounts can request an email reset link."
-                : "Sign in with your email, or use the permanent school ID and password issued by your school administrator."}
+                : creatingAccount
+                  ? "Create a verified Aster account to set up a school or accept an invitation from your school administrator."
+                  : "Sign in with your email, or use the permanent school ID and password issued by your school administrator."}
         </p>
         {!authClient && <p className="auth-message" role="status">Email sign-in is unavailable. School members can still sign in with their assigned ID and password.</p>}
         {notice && <p className="auth-message" role="status">{notice}</p>}
@@ -293,6 +324,22 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
             <button className="button button-primary auth-submit" type="submit" disabled={pending}>{pending ? "Sending…" : "Send reset link"}</button>
             <button className="auth-text-button" type="button" onClick={() => { setRecovery(""); setError(""); setMessage(""); }}>Back to sign in</button>
           </form>
+        ) : creatingAccount ? (
+          <form className="auth-form" onSubmit={createAccount}>
+            <label className="field-label" htmlFor="accountName">Full name</label>
+            <input className="text-input" id="accountName" autoComplete="name" maxLength={120} required value={accountName} onChange={(event) => setAccountName(event.target.value)} placeholder="Your full name" />
+            <label className="field-label" htmlFor="authEmail">Email address</label>
+            <input className="text-input" id="authEmail" type="email" autoComplete="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@school.com" />
+            <label className="field-label" htmlFor="authPassword">Password</label>
+            <div className="password-field">
+              <input className="text-input" id="authPassword" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} />
+              <button className="password-toggle" type="button" onClick={() => setShowPassword((revealed) => !revealed)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} title={showPassword ? "Hide password" : "Show password"}>
+                <PasswordEye revealed={showPassword} />
+              </button>
+            </div>
+            <button className="button button-primary auth-submit" type="submit" disabled={pending}>{pending ? "Creating account…" : "Create account"}</button>
+            <button className="auth-text-button" type="button" onClick={() => { setCreatingAccount(false); setError(""); setMessage(""); }}>Back to sign in</button>
+          </form>
         ) : (
           <form className="auth-form" onSubmit={submit}>
             <label className="field-label" htmlFor="authEmail">Email address or school ID</label>
@@ -306,6 +353,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
             </div>
             <button className="button button-primary auth-submit" type="submit" disabled={pending}>{pending ? "Please wait…" : "Sign in"}</button>
             <button className="auth-text-button" type="button" onClick={() => { setRecovery("request"); setError(""); setMessage(""); }}>Forgot your password?</button>
+            {authClient && <button className="auth-text-button" type="button" onClick={() => { setCreatingAccount(true); setError(""); setMessage(""); }}>Create an account</button>}
           </form>
         )}
         {message && <p className="auth-message" role="status">{message}</p>}

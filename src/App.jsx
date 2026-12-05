@@ -429,6 +429,8 @@ function App() {
   const [page, setPage] = useState("overview");
   const [school, setSchool] = useState(null);
   const [loadingSchool, setLoadingSchool] = useState(true);
+  const [schoolLoadError, setSchoolLoadError] = useState("");
+  const [schoolRefresh, setSchoolRefresh] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [step, setStep] = useState(1);
   const [setupLevelCodes, setSetupLevelCodes] = useState([]);
@@ -942,10 +944,12 @@ function App() {
     let active = true;
     if (!session?.user?.emailVerified) {
       setSchool(null);
+      setSchoolLoadError("");
       setLoadingSchool(false);
       return () => { active = false; };
     }
     setLoadingSchool(true);
+    setSchoolLoadError("");
     async function loadSchool() {
       const payload = await apiRequest("/api/school");
       if (!active) return;
@@ -953,13 +957,13 @@ function App() {
     }
     loadSchool()
       .catch((requestError) => {
-        if (active) setToast(requestError.message || "Could not load your school workspace.");
+        if (active) setSchoolLoadError(requestError.message || "Could not load your school workspace.");
       })
       .finally(() => {
         if (active) setLoadingSchool(false);
       });
     return () => { active = false; };
-  }, [session]);
+  }, [session, schoolRefresh]);
 
   useEffect(() => {
     let active = true;
@@ -2747,6 +2751,7 @@ function App() {
   }
 
   async function signOut() {
+    setPage("overview");
     if (session?.authType === "teacher-session") {
       try {
         await apiRequest("/api/auth/teacher-logout", { method: "POST" });
@@ -2932,9 +2937,12 @@ function App() {
         {school ? <div className="school-switcher">
           <span className="school-avatar">{school.name?.[0]?.toUpperCase() || "S"}</span>
           <span className="school-switcher-copy"><strong>{school.name}</strong><small>{school.schoolType || "Your school"}</small></span>
-        </div> : <button className="school-switcher" type="button" onClick={showSetup} disabled={loadingSchool}>
+        </div> : <button className="school-switcher" type="button" onClick={() => {
+          if (schoolLoadError) setSchoolRefresh((previous) => previous + 1);
+          else showSetup();
+        }} disabled={loadingSchool}>
           <span className="school-avatar">＋</span>
-          <span className="school-switcher-copy"><strong>{loadingSchool ? "Loading…" : "Set up your school"}</strong><small>Create your school profile</small></span><span className="chevron">⌄</span>
+          <span className="school-switcher-copy"><strong>{loadingSchool ? "Loading…" : schoolLoadError ? "Retry school loading" : "Set up your school"}</strong><small>{schoolLoadError || "Create your school profile"}</small></span><span className="chevron">⌄</span>
         </button>}
         {visibleNavigation.length > 0 && <>
           <div className="nav-label">WORKSPACE</div>
@@ -3007,7 +3015,7 @@ function App() {
         </header>
         <div key={page} className={`page-content page-view ${page === "classes" ? "curriculum-page" : page === "students" ? "students-page" : page === "teachers" ? "teachers-page" : page === "results" ? "results-page" : page === "attendance" ? "attendance-page" : page === "grading" ? "grading-page" : ""}`}>
           <span className="route-sweep" aria-hidden="true" />
-          {!school ? <section className="panel onboarding-panel"><span className="auth-kicker">WELCOME TO ASTER</span><h1>Set up your school</h1><p className="page-subtitle">No school profile exists yet. The first administrator to sign in creates the school once; the administrator then issues school IDs and passwords for teachers and students.</p><button className="button button-primary" type="button" onClick={showSetup}>＋ Set up your school</button></section> : <>
+          {schoolLoadError ? <section className="panel onboarding-panel" role="alert"><span className="auth-kicker">WORKSPACE UNAVAILABLE</span><h1>Could not load your school</h1><p className="page-subtitle">{schoolLoadError}</p><button className="button button-primary" type="button" onClick={() => setSchoolRefresh((previous) => previous + 1)}>Retry</button></section> : !school ? <section className="panel onboarding-panel"><span className="auth-kicker">WELCOME TO ASTER</span><h1>Set up your school</h1><p className="page-subtitle">No school profile exists yet. The first administrator to sign in creates the school once; the administrator then issues school IDs and passwords for teachers and students.</p><button className="button button-primary" type="button" onClick={showSetup}>＋ Set up your school</button></section> : <>
           <section className="welcome-row">
             <div><div className="eyebrow"><span className="live-dot" /> {currentDateLabel} <span className="eyebrow-divider">·</span> SCHOOL WORKSPACE</div><h1>{page === "overview" ? role === "admin" ? `Good morning, ${userName}` : current.title : page === "results" ? role === "student" ? "Results, at a glance" : role === "parent" ? "Your children’s results" : "Result sheet & assessments" : page === "attendance" ? "Daily attendance" : page === "calendar" ? "Academic calendar" : page === "profile" ? "Your school, your story." : page === "classes" ? "Classes & subjects" : page === "grading" ? "Grading rules" : page === "students" ? "Student register" : `${page[0].toUpperCase()}${page.slice(1)}`} <span className="wave">✳</span></h1><p className="page-subtitle">{page === "overview" ? current.subtitle : page === "results" && role === "student" ? "View only the term results your school has published for your linked student record." : page === "results" && role === "parent" ? "View only published reports for children linked to your verified parent account." : page === "results" && role !== "student" && role !== "parent" ? role === "admin" ? "Calculate term percentages from approved marks, publish frozen result sheets, and review submissions." : "View calculated results and enter marks for your assigned classes." : page === "attendance" ? "Record and review daily attendance for your active class roster." : page === "calendar" ? "Set up academic sessions, term dates, and the current school term." : page === "classes" ? "Configure subjects and organise your classes." : page === "grading" ? "Set the grade bands and class-position rules used for new result publications." : page === "students" ? "Enrol students and keep their school records up to date." : `Keep your ${page} organised for the term ahead.`}</p></div>
             {page === "overview" && <HeroScene />}
@@ -3674,8 +3682,8 @@ function App() {
                 <div className="subject-enrolment-list">
                   {subjectEnrolmentData.students.map((student) => { const draft = subjectEnrolmentDraft[student.id] || { stream: "", subjects: [] }; return <div className="subject-enrolment-row" key={student.id}>
                     <div className="subject-enrolment-student"><strong>{student.firstName} {student.lastName}</strong><small>{student.admissionNumber}{student.isActive ? "" : " · archived"}</small></div>
-                    <select className="text-input" aria-label={`Stream for ${student.firstName} ${student.lastName}`} value={draft.stream} onChange={(event) => handleEnrolmentStreamChange(student.id, event.target.value)}><option value="">Not set</option>{Object.keys(seniorSecondaryStreams).map((stream) => <option key={stream} value={stream}>{stream.charAt(0).toUpperCase() + stream.slice(1)}</option>)}</select>
-                    <div className="subject-chip-grid">{subjectEnrolmentData.schoolClass.subjects.map((subject) => <label className="subject-chip" key={subject}><input type="checkbox" checked={draft.subjects.includes(subject)} onChange={() => toggleEnrolmentSubject(student.id, subject)} /><span>{subject}</span></label>)}</div>
+                    <select className="text-input" aria-label={`Stream for ${student.firstName} ${student.lastName}`} value={draft.stream} onChange={(event) => handleEnrolmentStreamChange(student.id, event.target.value)} disabled={subjectEnrolmentSaving}><option value="">Not set</option>{Object.keys(seniorSecondaryStreams).map((stream) => <option key={stream} value={stream}>{stream.charAt(0).toUpperCase() + stream.slice(1)}</option>)}</select>
+                    <div className="subject-chip-grid">{subjectEnrolmentData.schoolClass.subjects.map((subject) => <label className="subject-chip" key={subject}><input type="checkbox" checked={draft.subjects.includes(subject)} onChange={() => toggleEnrolmentSubject(student.id, subject)} disabled={subjectEnrolmentSaving} /><span>{subject}</span></label>)}</div>
                   </div>; })}
                 </div>
                 <p className="field-hint">Leaving a student with no subjects selected means they take every subject offered by the class.</p>
