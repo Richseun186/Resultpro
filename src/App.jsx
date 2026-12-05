@@ -3,6 +3,7 @@ import AuthScreen from "./AuthScreen.jsx";
 import AsterLogoMark from "./AsterLogo.jsx";
 import EducationBackground from "./EducationBackground.jsx";
 import DemoMode from "./DemoMode.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 import { authClient } from "./auth.js";
 import {
   curriculumByGrade,
@@ -383,10 +384,39 @@ function LoadingMessage({ children, className = "" }) {
   );
 }
 
+const themeStorageKey = "aster.theme";
+const readInitialTheme = () => {
+  if (typeof window === "undefined") return "light";
+  try {
+    const stored = window.localStorage.getItem(themeStorageKey);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    /* storage unavailable */
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+};
+
 function App() {
   const [session, setSession] = useState(null);
   const [demoOpen, setDemoOpen] = useState(() => window.location.pathname === "/demo");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useState(readInitialTheme);
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", theme);
+    root.style.colorScheme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1220" : "#0f2547");
+  }, [theme]);
+  const toggleTheme = () => setTheme((current) => {
+    const next = current === "dark" ? "light" : "dark";
+    try {
+      window.localStorage.setItem(themeStorageKey, next);
+    } catch {
+      /* storage unavailable */
+    }
+    return next;
+  });
   const [sessionLoading, setSessionLoading] = useState(true);
   const [authNotice, setAuthNotice] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -2711,7 +2741,7 @@ function App() {
   const userInitials = userName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
   if (demoOpen) {
-    return <DemoMode onExit={() => closeDemo()} onSignIn={() => closeDemo()} />;
+    return <DemoMode onExit={() => closeDemo()} onSignIn={() => closeDemo()} theme={theme} onToggleTheme={toggleTheme} />;
   }
   if (sessionLoading) {
     return <PortalLoadingScreen title="Welcome back" message="Restoring your secure session" detail="Your school workspace will be ready in a moment." />;
@@ -2730,6 +2760,8 @@ function App() {
           onLoginTeacher={loginTeacher}
           onDemo={openDemo}
           resetToken={resetToken}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
       </>
     );
@@ -2778,6 +2810,7 @@ function App() {
           <button className="mobile-menu" type="button" aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><span aria-hidden="true">{sidebarOpen ? "×" : "☰"}</span></button>
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{page}</strong></div>
           <div className="topbar-actions">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
             <span className="role-select" aria-label={school ? "Your school role" : "Account status"}>{accountRoleLabel}</span>
             {role === "student"
               ? <div className="notification-menu-wrap">

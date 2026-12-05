@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import AsterLogoMark from "./AsterLogo.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 import { createDemoData } from "../shared/demo-data.js";
 import { defaultGradingSettings, gradeForPercentage } from "../shared/school-data.js";
 
@@ -20,7 +21,7 @@ function getInitials(name) {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 }
 
-function DemoMode({ onExit, onSignIn }) {
+function DemoMode({ onExit, onSignIn, theme = "light", onToggleTheme }) {
   const [demo] = useState(createDemoData);
   const [page, setPage] = useState("overview");
   const [activeRole, setActiveRole] = useState("admin");
@@ -94,7 +95,7 @@ function DemoMode({ onExit, onSignIn }) {
       <main className="demo-main">
         <header className="demo-topbar">
           <span className="demo-breadcrumb">Workspace <b>/</b> {page === "people" ? "School team" : demoPages.find(([id]) => id === page)[1]}</span>
-          <div className="demo-topbar-actions"><span className="demo-readonly-badge"><i /> Interactive demo · Sample data</span><button className="button button-secondary demo-exit-button" type="button" onClick={onExit}>Back to sign in</button></div>
+          <div className="demo-topbar-actions"><span className="demo-readonly-badge"><i /> Interactive demo · Sample data</span>{onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} />}<button className="button button-secondary demo-exit-button" type="button" onClick={onExit}>Back to sign in</button></div>
         </header>
 
         <div className="demo-content">

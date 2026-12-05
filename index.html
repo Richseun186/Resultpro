@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0f2547" />
     <meta name="referrer" content="no-referrer" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("aster.theme");
+          var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme = stored === "light" || stored === "dark" ? stored : (prefersDark ? "dark" : "light");
+          var root = document.documentElement;
+          root.setAttribute("data-theme", theme);
+          root.style.colorScheme = theme;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", theme === "dark" ? "#0b1220" : "#0f2547");
+        } catch (e) {}
+      })();
+    </script>
     <meta name="description" content="Aster is the thoughtful school results platform for your whole school community." />
     <title>Aster — School results, beautifully in sync</title>
     <link rel="icon" type="image/svg+xml" href="/aster-mark.svg" />

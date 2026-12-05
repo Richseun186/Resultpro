@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import AsterLogoMark from "./AsterLogo.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 function PasswordEye({ revealed }) {
   return (
@@ -84,7 +85,7 @@ function AuthIllustration() {
   );
 }
 
-export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onDemo, resetToken = "" }) {
+export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onDemo, resetToken = "", theme = "light", onToggleTheme }) {
   const [recovery, setRecovery] = useState(resetToken ? "reset" : "");
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
@@ -243,6 +244,7 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
 
   return (
     <main className="auth-shell">
+      {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} className="auth-theme-toggle" />}
       <AuthIllustration />
       <section className="auth-card tilt-3d">
         <a className="brand auth-brand" href="/" aria-label="Aster home"><AsterLogoMark /><span className="brand-name">aster<span>.</span></span></a>
