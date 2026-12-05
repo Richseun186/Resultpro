@@ -31,7 +31,7 @@
   --ink: #101a2e;
   --ink-soft: #34415a;
   --muted: #5b6a83;
-  --muted-2: #7f8ca1;
+  --muted-2: #627086;
 
   /* Brand — navy structure with a teal accent */
   --navy: #0f2547;
@@ -137,7 +137,7 @@
   --ink: #e8eef8;
   --ink-soft: #c4d0e2;
   --muted: #95a4bd;
-  --muted-2: #6f7f9a;
+  --muted-2: #909db4;
 
   /* Brand — navy structure with a teal accent */
   --navy: #0a1428;
@@ -222,6 +222,10 @@
 :root[data-theme="dark"] .purple-avatar { background: rgb(167 139 250 / 18%); color: #c4b5fd; }
 :root[data-theme="dark"] .orange-tiny { background: rgb(251 146 60 / 18%); color: #fdba74; }
 :root[data-theme="dark"] .avatar-stack span { background: rgb(148 163 184 / 20%); }
+
+/* Error notes: the dark-red literal is illegible on a dark tinted surface */
+:root[data-theme="dark"] .assessment-review-note.returned,
+:root[data-theme="dark"] .student-import-errors { color: var(--danger); }
 
 /* Scrollbars */
 :root[data-theme="dark"] * { scrollbar-color: #3b4a63 transparent; }
