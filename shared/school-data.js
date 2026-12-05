@@ -1,4 +1,4 @@
-import { curriculumByGrade } from "./curriculum.js";
+import { curriculumByGrade, normalizeSeniorSecondaryStream } from "./curriculum.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const classSectionPattern = /^[\p{L}\p{N}][\p{L}\p{N} -]{0,23}$/u;
@@ -218,6 +218,25 @@ export function normalizeStudentInput(body = {}) {
     : "";
   const guardianPhone = typeof body.guardianPhone === "string" ? body.guardianPhone.trim() : "";
 
+  let stream = null;
+  if (body.stream !== undefined && body.stream !== null && body.stream !== "") {
+    stream = normalizeSeniorSecondaryStream(body.stream);
+    if (!stream) return null;
+  }
+
+  let subjects = null;
+  if (body.subjects !== undefined && body.subjects !== null) {
+    if (!Array.isArray(body.subjects) || body.subjects.length > 40) return null;
+    const seenSubjects = new Set();
+    subjects = [];
+    for (const subject of body.subjects) {
+      const name = typeof subject === "string" ? subject.trim() : "";
+      if (!name || name.length > 100 || seenSubjects.has(name)) return null;
+      seenSubjects.add(name);
+      subjects.push(name);
+    }
+  }
+
   if (
     firstName.length < 1
     || firstName.length > 80
@@ -231,7 +250,53 @@ export function normalizeStudentInput(body = {}) {
     return null;
   }
 
-  return { firstName, lastName, admissionNumber, classId, guardianEmail: guardianEmail || null, guardianPhone: guardianPhone || null };
+  return {
+    firstName,
+    lastName,
+    admissionNumber,
+    classId,
+    guardianEmail: guardianEmail || null,
+    guardianPhone: guardianPhone || null,
+    stream,
+    subjects,
+  };
+}
+
+export function normalizeSubjectEnrolmentInput(body = {}) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.entries)) {
+    return null;
+  }
+  if (body.entries.length < 1 || body.entries.length > 2000) return null;
+
+  const entries = [];
+  const seenStudents = new Set();
+  for (const entry of body.entries) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry) || !uuidPattern.test(entry.studentId || "")) {
+      return null;
+    }
+    if (seenStudents.has(entry.studentId)) return null;
+    seenStudents.add(entry.studentId);
+
+    let stream = null;
+    if (entry.stream !== undefined && entry.stream !== null && entry.stream !== "") {
+      stream = normalizeSeniorSecondaryStream(entry.stream);
+      if (!stream) return null;
+    }
+
+    const submittedSubjects = entry.subjects === undefined || entry.subjects === null ? [] : entry.subjects;
+    if (!Array.isArray(submittedSubjects) || submittedSubjects.length > 40) return null;
+    const seenSubjects = new Set();
+    const subjects = [];
+    for (const subject of submittedSubjects) {
+      const name = typeof subject === "string" ? subject.trim() : "";
+      if (!name || name.length > 100 || seenSubjects.has(name)) return null;
+      seenSubjects.add(name);
+      subjects.push(name);
+    }
+
+    entries.push({ studentId: entry.studentId, stream, subjects });
+  }
+  return { entries };
 }
 
 function parseCsvRecords(text) {

@@ -8,7 +8,10 @@ import {
   curriculumByGrade,
   curriculumGrades,
   curriculumLevels,
+  isSeniorSecondaryGrade,
   normalizeEducationalLevelSelection,
+  seniorSecondaryStreams,
+  subjectsForSeniorSecondaryStream,
 } from "../shared/curriculum.js";
 import {
   defaultGradingSettings,
@@ -505,6 +508,13 @@ function App() {
   const [studentImportPreview, setStudentImportPreview] = useState(null);
   const [studentImportError, setStudentImportError] = useState("");
   const [studentImporting, setStudentImporting] = useState(false);
+  const [subjectEnrolmentClassId, setSubjectEnrolmentClassId] = useState("");
+  const [subjectEnrolmentData, setSubjectEnrolmentData] = useState(null);
+  const [subjectEnrolmentDraft, setSubjectEnrolmentDraft] = useState({});
+  const [subjectEnrolmentLoading, setSubjectEnrolmentLoading] = useState(false);
+  const [subjectEnrolmentSaving, setSubjectEnrolmentSaving] = useState(false);
+  const [subjectEnrolmentError, setSubjectEnrolmentError] = useState("");
+  const [subjectEnrolmentRefresh, setSubjectEnrolmentRefresh] = useState(0);
   const [studentForm, setStudentForm] = useState({
     firstName: "",
     lastName: "",
@@ -513,6 +523,8 @@ function App() {
     guardianEmail: "",
     guardianPhone: "",
     photoData: "",
+    stream: "",
+    subjects: [],
   });
   const studentPhotoInputRef = useRef(null);
   const [teacherPhotoData, setTeacherPhotoData] = useState("");
@@ -811,6 +823,12 @@ function App() {
       return true;
     });
   }, [signatureFormMasterClasses, teachingAssignments]);
+  const studentFormClass = useMemo(
+    () => schoolClasses.find((schoolClass) => schoolClass.id === studentForm.classId) || null,
+    [schoolClasses, studentForm.classId],
+  );
+  const studentFormIsStreamed = isSeniorSecondaryGrade(studentFormClass?.grade);
+  const subjectEnrolmentIsStreamed = isSeniorSecondaryGrade(subjectEnrolmentData?.schoolClass?.grade);
   const assessmentSubjects = useMemo(
     () => teachingAssignments.filter((assignment) => assignment.classId === assessmentForm.classId).map((assignment) => assignment.subject),
     [assessmentForm.classId, teachingAssignments],
@@ -1530,6 +1548,7 @@ function App() {
     setStudentError("");
     const query = new URLSearchParams({ page: String(studentPage) });
     if (studentClassFilter) query.set("classId", studentClassFilter);
+    if (studentSubjectScope) query.set("subject", studentSubjectScope);
     if (studentSearch.trim()) query.set("search", studentSearch.trim());
     apiRequest(`/api/school/students?${query}`)
       .then(({ students, total }) => {
@@ -1547,7 +1566,38 @@ function App() {
         if (active) setLoadingStudents(false);
       });
     return () => { active = false; };
-  }, [school?.id, page, role, studentSearch, studentClassFilter, studentPage, studentRefresh]);
+  }, [school?.id, page, role, studentSearch, studentClassFilter, studentSubjectScope, studentPage, studentRefresh]);
+
+  useEffect(() => {
+    let active = true;
+    if (role !== "admin" || page !== "students" || !subjectEnrolmentClassId) {
+      setSubjectEnrolmentData(null);
+      setSubjectEnrolmentDraft({});
+      setSubjectEnrolmentLoading(false);
+      return () => { active = false; };
+    }
+    setSubjectEnrolmentLoading(true);
+    setSubjectEnrolmentError("");
+    apiRequest(`/api/school/classes/${subjectEnrolmentClassId}/subject-enrolment`)
+      .then((data) => {
+        if (!active) return;
+        setSubjectEnrolmentData(data);
+        setSubjectEnrolmentDraft(Object.fromEntries(data.students.map((student) => [
+          student.id,
+          { stream: student.stream || "", subjects: student.subjects || [] },
+        ])));
+      })
+      .catch((requestError) => {
+        if (active) {
+          setSubjectEnrolmentData(null);
+          setSubjectEnrolmentError(requestError.message || "Could not load subject enrolment.");
+        }
+      })
+      .finally(() => {
+        if (active) setSubjectEnrolmentLoading(false);
+      });
+    return () => { active = false; };
+  }, [role, page, subjectEnrolmentClassId, subjectEnrolmentRefresh]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -2388,6 +2438,8 @@ function App() {
       guardianEmail: "",
       guardianPhone: "",
       photoData: "",
+      stream: "",
+      subjects: [],
     });
     if (studentPhotoInputRef.current) studentPhotoInputRef.current.value = "";
   }
@@ -2403,8 +2455,87 @@ function App() {
       guardianEmail: student.guardianEmail || "",
       guardianPhone: student.guardianPhone || "",
       photoData: student.photoData || "",
+      stream: student.stream || "",
+      subjects: Array.isArray(student.subjects) ? student.subjects : [],
     });
     document.getElementById("studentForm")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function handleStudentFormClassChange(classId) {
+    const nextClass = schoolClasses.find((schoolClass) => schoolClass.id === classId) || null;
+    const streamed = isSeniorSecondaryGrade(nextClass?.grade);
+    setStudentForm((previous) => ({
+      ...previous,
+      classId,
+      stream: streamed ? previous.stream : "",
+      subjects: streamed ? previous.subjects : [],
+    }));
+  }
+
+  function handleStudentFormStreamChange(stream) {
+    const classSubjects = studentFormClass?.subjects || [];
+    const preset = subjectsForSeniorSecondaryStream(stream) || [];
+    const nextSubjects = preset.filter((subject) => classSubjects.includes(subject));
+    setStudentForm((previous) => ({ ...previous, stream, subjects: nextSubjects }));
+  }
+
+  function toggleStudentFormSubject(subject) {
+    setStudentForm((previous) => ({
+      ...previous,
+      subjects: previous.subjects.includes(subject)
+        ? previous.subjects.filter((item) => item !== subject)
+        : [...previous.subjects, subject],
+    }));
+  }
+
+  function updateSubjectEnrolmentDraft(studentId, updater) {
+    setSubjectEnrolmentDraft((previous) => ({
+      ...previous,
+      [studentId]: updater(previous[studentId] || { stream: "", subjects: [] }),
+    }));
+  }
+
+  function handleEnrolmentStreamChange(studentId, stream) {
+    const classSubjects = subjectEnrolmentData?.schoolClass?.subjects || [];
+    const preset = subjectsForSeniorSecondaryStream(stream) || [];
+    updateSubjectEnrolmentDraft(studentId, () => ({
+      stream,
+      subjects: preset.filter((subject) => classSubjects.includes(subject)),
+    }));
+  }
+
+  function toggleEnrolmentSubject(studentId, subject) {
+    updateSubjectEnrolmentDraft(studentId, (draft) => ({
+      ...draft,
+      subjects: draft.subjects.includes(subject)
+        ? draft.subjects.filter((item) => item !== subject)
+        : [...draft.subjects, subject],
+    }));
+  }
+
+  async function saveSubjectEnrolment(event) {
+    event.preventDefault();
+    if (!subjectEnrolmentClassId) return;
+    setSubjectEnrolmentSaving(true);
+    setSubjectEnrolmentError("");
+    try {
+      const entries = Object.entries(subjectEnrolmentDraft).map(([studentId, draft]) => ({
+        studentId,
+        stream: draft.stream,
+        subjects: draft.subjects,
+      }));
+      await apiRequest(`/api/school/classes/${subjectEnrolmentClassId}/subject-enrolment`, {
+        method: "PUT",
+        body: JSON.stringify({ entries }),
+      });
+      setSubjectEnrolmentRefresh((previous) => previous + 1);
+      setStudentRefresh((previous) => previous + 1);
+      setToast("Subject enrolment saved.");
+    } catch (requestError) {
+      setSubjectEnrolmentError(requestError.message || "Could not save subject enrolment.");
+    } finally {
+      setSubjectEnrolmentSaving(false);
+    }
   }
 
   async function saveStudent(event) {
@@ -3495,7 +3626,11 @@ function App() {
                 <label><span>Student photo <small>Optional · PNG, JPEG, or WebP</small></span><input ref={studentPhotoInputRef} className="text-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={prepareStudentPhotoFile} /></label>
                 {studentForm.photoData && <img className="profile-photo-preview" src={studentForm.photoData} alt={`${studentForm.firstName || "Student"} photo preview`} />}
                 <label><span>Admission number <small>Optional · auto-generated if left blank</small></span><input className="text-input" maxLength={32} value={studentForm.admissionNumber} onChange={(event) => setStudentForm((previous) => ({ ...previous, admissionNumber: event.target.value }))} placeholder="e.g. AST/2026/0001" /></label>
-                <label><span>Class</span><select className="text-input" required value={studentForm.classId} onChange={(event) => setStudentForm((previous) => ({ ...previous, classId: event.target.value }))}><option value="">Select a class</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section} · {schoolClass.academicYear}</option>)}</select></label>
+                <label><span>Class</span><select className="text-input" required value={studentForm.classId} onChange={(event) => handleStudentFormClassChange(event.target.value)}><option value="">Select a class</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section} · {schoolClass.academicYear}</option>)}</select></label>
+                {studentFormIsStreamed && <>
+                  <label><span>Stream <small>Optional · presets the subject list</small></span><select className="text-input" value={studentForm.stream} onChange={(event) => handleStudentFormStreamChange(event.target.value)}><option value="">Not set</option>{Object.keys(seniorSecondaryStreams).map((stream) => <option key={stream} value={stream}>{stream.charAt(0).toUpperCase() + stream.slice(1)}</option>)}</select></label>
+                  {studentFormClass?.subjects?.length ? <fieldset className="subject-enrolment-picker"><legend>Subjects <small>Choose every subject this student takes</small></legend><div className="subject-chip-grid">{studentFormClass.subjects.map((subject) => <label className="subject-chip" key={subject}><input type="checkbox" checked={studentForm.subjects.includes(subject)} onChange={() => toggleStudentFormSubject(subject)} /><span>{subject}</span></label>)}</div><p className="field-hint">{studentForm.subjects.length === 0 ? "No subjects selected — this student is treated as taking every subject offered by the class." : `${studentForm.subjects.length} subject${studentForm.subjects.length === 1 ? "" : "s"} selected.`}</p></fieldset> : <p className="field-hint">Add subjects to this class on the Classes &amp; subjects page before enrolling senior-secondary students.</p>}
+                </>}
                 <label><span>Parent / guardian email <small>Optional</small></span><input className="text-input" type="email" maxLength={254} autoComplete="email" value={studentForm.guardianEmail} onChange={(event) => setStudentForm((previous) => ({ ...previous, guardianEmail: event.target.value }))} /></label>
                 <label><span>Parent / guardian phone <small>Optional</small></span><input className="text-input" type="tel" maxLength={24} autoComplete="tel" value={studentForm.guardianPhone} onChange={(event) => setStudentForm((previous) => ({ ...previous, guardianPhone: event.target.value }))} /></label>
                 <div className="student-form-actions">{editingStudentId && <button className="button button-secondary" type="button" onClick={resetStudentForm}>Cancel edit</button>}<button className="button button-primary" type="submit" disabled={savingStudent}>{savingStudent ? "Saving…" : editingStudentId ? "Save changes" : "Enrol student"}</button></div>
@@ -3531,14 +3666,30 @@ function App() {
                 </div>
               </>}
             </section>}
+            {role === "admin" && <section className="panel subject-enrolment-panel">
+              <div className="panel-heading"><div><h2>Class subject enrolment</h2><p>For senior-secondary classes, set each student's stream and subjects. JSS and primary students take every subject offered by their class.</p></div></div>
+              <label className="subject-enrolment-class"><span>Class</span><select className="text-input" value={subjectEnrolmentClassId} onChange={(event) => { setSubjectEnrolmentClassId(event.target.value); setSubjectEnrolmentError(""); }} disabled={loadingClasses || !schoolClasses.length}><option value="">Select a class</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section} · {schoolClass.academicYear}</option>)}</select></label>
+              {subjectEnrolmentError && <p className="form-error" role="alert">{subjectEnrolmentError}</p>}
+              {!subjectEnrolmentClassId ? <p className="empty-search">Select a class to manage subject enrolment.</p> : subjectEnrolmentLoading ? <LoadingMessage>Loading subject enrolment…</LoadingMessage> : subjectEnrolmentData && (subjectEnrolmentData.students.length === 0 ? <p className="empty-search">This class has no students yet.</p> : !subjectEnrolmentIsStreamed ? <p className="field-hint">{subjectEnrolmentData.schoolClass.grade} students take every subject offered by this class. Subject enrolment applies to senior-secondary classes (SSS).</p> : subjectEnrolmentData.schoolClass.subjects.length === 0 ? <p className="field-hint">Add subjects to this class on the Classes &amp; subjects page before setting senior-secondary enrolment.</p> : <form onSubmit={saveSubjectEnrolment}>
+                <div className="subject-enrolment-list">
+                  {subjectEnrolmentData.students.map((student) => { const draft = subjectEnrolmentDraft[student.id] || { stream: "", subjects: [] }; return <div className="subject-enrolment-row" key={student.id}>
+                    <div className="subject-enrolment-student"><strong>{student.firstName} {student.lastName}</strong><small>{student.admissionNumber}{student.isActive ? "" : " · archived"}</small></div>
+                    <select className="text-input" aria-label={`Stream for ${student.firstName} ${student.lastName}`} value={draft.stream} onChange={(event) => handleEnrolmentStreamChange(student.id, event.target.value)}><option value="">Not set</option>{Object.keys(seniorSecondaryStreams).map((stream) => <option key={stream} value={stream}>{stream.charAt(0).toUpperCase() + stream.slice(1)}</option>)}</select>
+                    <div className="subject-chip-grid">{subjectEnrolmentData.schoolClass.subjects.map((subject) => <label className="subject-chip" key={subject}><input type="checkbox" checked={draft.subjects.includes(subject)} onChange={() => toggleEnrolmentSubject(student.id, subject)} /><span>{subject}</span></label>)}</div>
+                  </div>; })}
+                </div>
+                <p className="field-hint">Leaving a student with no subjects selected means they take every subject offered by the class.</p>
+                <div className="student-form-actions"><button className="button button-primary" type="submit" disabled={subjectEnrolmentSaving}>{subjectEnrolmentSaving ? "Saving…" : "Save subject enrolment"}</button></div>
+              </form>)}
+            </section>}
             {role === "teacher" && <section className="panel teacher-register-picker">
               <div className="panel-heading"><div><h2>Your classes &amp; subjects</h2><p>Select a class you form, or a subject you teach, to view only its students.</p></div></div>
               {loadingAssignments || signatureLoading ? <LoadingMessage>Loading your classes…</LoadingMessage> : teacherRegisterScopes.length === 0 ? <p className="empty-search">No classes or subjects are assigned to you yet. Ask your school administrator to assign them.</p> : <div className="class-list teacher-assignment-cards">{teacherRegisterScopes.map((scope) => { const isActive = studentClassFilter === scope.classId && studentSubjectScope === (scope.subject || ""); return <button className={`class-card tilt-3d${isActive ? " is-active" : ""}`} type="button" key={scope.key} onClick={() => { setStudentClassFilter(scope.classId); setStudentSubjectScope(scope.subject || ""); setStudentSearch(""); setStudentPage(1); }}><div className="class-card-top"><span className="class-card-grade">{scope.grade}</span><span className="class-year-pill">{scope.academicYear}</span></div><h3>{scope.section}</h3><p>{scope.label}</p></button>; })}</div>}
             </section>}
             <section className="panel results-panel student-register-panel">
-              <div className="panel-heading results-heading"><div><h2>Student register</h2><p>{studentTotal} student record{studentTotal === 1 ? "" : "s"} matching your filters.</p></div>
+              <div className="panel-heading results-heading"><div><h2>Student register</h2><p>{studentTotal} student record{studentTotal === 1 ? "" : "s"}{studentSubjectScope ? ` taking ${studentSubjectScope}` : ""} matching your filters.</p></div>
                 <div className="student-filters"><label className="search-box"><span>⌕</span><input type="search" placeholder="Search name or admission no." aria-label="Search students" value={studentSearch} onChange={(event) => { setStudentSearch(event.target.value); setStudentPage(1); }} /></label>
-                  {role === "admin" && <select className="text-input" value={studentClassFilter} aria-label="Filter by class" onChange={(event) => { setStudentClassFilter(event.target.value); setStudentPage(1); }}><option value="">All classes</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section}</option>)}</select>}
+                  {role === "admin" && <select className="text-input" value={studentClassFilter} aria-label="Filter by class" onChange={(event) => { setStudentClassFilter(event.target.value); setStudentSubjectScope(""); setStudentPage(1); }}><option value="">All classes</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section}</option>)}</select>}
                 </div>
               </div>
               <div className="table-scroll"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>CLASS</th><th>GUARDIAN CONTACT</th><th>STATUS</th><th>STUDENT PORTAL</th><th>PARENT PORTAL</th><th>ACTIONS</th></tr></thead><tbody>

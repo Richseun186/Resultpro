@@ -2019,6 +2019,23 @@ button.class-card { width: 100%; color: inherit; font: inherit; text-align: left
 .student-import-table table { min-width: 700px; }
 .student-import-table .field-hint { margin: 8px 0 0; }
 .student-import-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.subject-enrolment-panel { padding: 22px; }
+.subject-enrolment-class { display: grid; gap: 6px; max-width: 320px; margin-top: 16px; color: var(--ink-soft); font-size: 10px; font-weight: 600; }
+.subject-enrolment-panel > .field-hint { margin-top: 14px; line-height: 1.5; }
+.subject-enrolment-picker { grid-column: 1 / -1; display: grid; gap: 8px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.subject-enrolment-picker legend { padding: 0 4px; color: var(--ink-soft); font-size: 10px; font-weight: 600; }
+.subject-enrolment-picker legend small { color: var(--muted); font-size: 8px; font-weight: 400; }
+.subject-enrolment-picker > .field-hint { margin: 0; line-height: 1.5; }
+.subject-enrolment-list { display: grid; gap: 10px; margin-top: 16px; }
+.subject-enrolment-row { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-3); }
+.subject-enrolment-student { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.subject-enrolment-student strong { color: var(--ink); font-size: 11px; }
+.subject-enrolment-student small { color: var(--muted); font-size: 9px; }
+.subject-enrolment-row > .text-input { max-width: 220px; }
+.subject-chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.subject-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-soft); font-size: 9px; font-weight: 500; cursor: pointer; }
+.subject-chip:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.subject-chip input { accent-color: var(--accent); }
 .student-filters { display: flex; align-items: center; gap: 8px; }
 .student-filters .text-input { width: 145px; height: 31px; font-size: 9px; }
 .student-register-panel { padding: 22px 22px 0; }

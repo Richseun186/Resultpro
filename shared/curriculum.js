@@ -82,6 +82,20 @@ const seniorSecondarySubjects = [
   ]),
 ];
 
+export function isSeniorSecondaryGrade(grade) {
+  return curriculumGrades.seniorSecondary.includes(grade);
+}
+
+export function normalizeSeniorSecondaryStream(value) {
+  return typeof value === "string" && Object.hasOwn(seniorSecondaryStreams, value) ? value : null;
+}
+
+// Core subjects plus the subjects offered by a stream, used to preset a student's subjects.
+export function subjectsForSeniorSecondaryStream(stream) {
+  if (!Object.hasOwn(seniorSecondaryStreams, stream)) return null;
+  return [...new Set([...seniorSecondaryCoreSubjects, ...seniorSecondaryStreams[stream]])];
+}
+
 const subjectsByBand = {
   earlyYears: [
     "English Language",

@@ -40,6 +40,7 @@ import {
   getSchoolPublishedResultSheet,
   listSchoolTeachers,
   listSchoolClasses,
+  listClassSubjectEnrolment,
   listSchoolStudents,
   listSchoolSubjects,
   listSchoolAssessments,
@@ -60,6 +61,7 @@ import {
   reviewSchoolAssessment,
   saveSchoolAssessmentMarks,
   saveSchoolClassAttendance,
+  saveClassSubjectEnrolment,
   saveSchoolFormMaster,
   saveSchoolEducationalLevels,
   saveSchoolGradingSettings,
@@ -96,6 +98,7 @@ import {
   isValidAttendanceDate,
   isValidAttendanceReportRange,
   normalizeStudentInput,
+  normalizeSubjectEnrolmentInput,
   normalizeTeachingAssignmentInput,
 } from "../shared/school-data.js";
 import { createCorsMiddleware } from "./cors.js";
@@ -783,6 +786,49 @@ app.delete("/api/school/teaching-assignments/:assignmentId", requireAuth, async 
   }
 });
 
+app.get("/api/school/classes/:classId/subject-enrolment", requireAuth, async (request, response) => {
+  const { classId } = request.params;
+  const schoolId = request.school.id;
+  if (!isUuid(schoolId) || !isUuid(classId)) {
+    return response.status(400).json({ error: "Enter a valid school and class." });
+  }
+
+  try {
+    const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
+    if (!membershipRole) return response.status(404).json({ error: "School not found." });
+    if (membershipRole !== "admin") {
+      return response.status(403).json({ error: "Only a school administrator can manage subject enrolment." });
+    }
+    const enrolment = await listClassSubjectEnrolment(schoolId, classId);
+    if (!enrolment) return response.status(404).json({ error: "Class not found in this school." });
+    return response.json(enrolment);
+  } catch (error) {
+    return handleDatabaseError(error, response);
+  }
+});
+
+app.put("/api/school/classes/:classId/subject-enrolment", requireAuth, async (request, response) => {
+  const { classId } = request.params;
+  const schoolId = request.school.id;
+  const enrolment = normalizeSubjectEnrolmentInput(request.body);
+  if (!isUuid(schoolId) || !isUuid(classId) || !enrolment) {
+    return response.status(400).json({ error: "Provide a valid list of students and their subjects." });
+  }
+
+  try {
+    const membershipRole = await getSchoolRole(schoolId, request.auth.userId);
+    if (!membershipRole) return response.status(404).json({ error: "School not found." });
+    if (membershipRole !== "admin") {
+      return response.status(403).json({ error: "Only a school administrator can manage subject enrolment." });
+    }
+    const result = await saveClassSubjectEnrolment(schoolId, classId, enrolment.entries);
+    if (!result) return response.status(404).json({ error: "Class not found in this school." });
+    return response.json({ savedCount: result.savedCount });
+  } catch (error) {
+    return handleDatabaseError(error, response);
+  }
+});
+
 app.put("/api/school/form-masters", requireAuth, async (request, response) => {
   const schoolId = request.school.id;
   const classId = request.body?.classId;
@@ -1302,8 +1348,10 @@ app.get("/api/school/students", requireAuth, async (request, response) => {
   const schoolId = request.school.id;
   const classId = typeof request.query.classId === "string" ? request.query.classId : null;
   const search = typeof request.query.search === "string" ? request.query.search.trim() : "";
+  const subject = typeof request.query.subject === "string" ? request.query.subject.trim() : "";
   const page = request.query.page === undefined ? 1 : Number(request.query.page);
   if (!isUuid(schoolId) || (classId && !isUuid(classId)) || search.length > 100
+    || subject.length > 100
     || !Number.isInteger(page) || page < 1 || page > 10000) {
     return response.status(400).json({ error: "Enter a valid school, class, and search term." });
   }
@@ -1328,7 +1376,7 @@ app.get("/api/school/students", requireAuth, async (request, response) => {
         return response.status(403).json({ error: "That class is not assigned to you." });
       }
     }
-    const filters = { classId, search: search ? `%${search}%` : null };
+    const filters = { classId, subject: subject || null, search: search ? `%${search}%` : null };
     const [students, total] = await Promise.all([
       listSchoolStudents(schoolId, { ...filters, limit: 100, offset: (page - 1) * 100 }),
       countSchoolStudents(schoolId, filters),

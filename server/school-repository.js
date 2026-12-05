@@ -5,7 +5,7 @@ import {
   calculatePointsPercentage,
   defaultGradingSettings,
 } from "../shared/school-data.js";
-import { curriculumLevels, getNextGradeForSchool } from "../shared/curriculum.js";
+import { curriculumLevels, getNextGradeForSchool, isSeniorSecondaryGrade } from "../shared/curriculum.js";
 
 let initializedDatabaseUrl;
 let initializePromise;
@@ -490,6 +490,26 @@ async function getReadyDatabase() {
           CREATE UNIQUE INDEX IF NOT EXISTS school_students_user_id_idx
           ON school_students (school_id, user_id)
           WHERE user_id IS NOT NULL
+        `,
+        database.sql`
+          ALTER TABLE school_students ADD COLUMN IF NOT EXISTS stream VARCHAR(16)
+            CHECK (stream IS NULL OR stream IN ('science', 'arts', 'commerce'))
+        `,
+        database.sql`
+          CREATE TABLE IF NOT EXISTS school_student_subjects (
+            school_id UUID NOT NULL,
+            student_id UUID NOT NULL,
+            subject_name VARCHAR(100) NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (school_id, student_id, subject_name),
+            CONSTRAINT school_student_subjects_student_fk
+              FOREIGN KEY (school_id, student_id)
+              REFERENCES school_students(school_id, id) ON DELETE CASCADE
+          )
+        `,
+        database.sql`
+          CREATE INDEX IF NOT EXISTS school_student_subjects_subject_idx
+          ON school_student_subjects (school_id, subject_name)
         `,
         database.sql`
           CREATE TABLE IF NOT EXISTS school_parent_students (
@@ -2201,6 +2221,15 @@ export async function listSchoolResultSheet(schoolId, classId, term, teacherUser
     CROSS JOIN subjects s
     LEFT JOIN approved_totals totals
       ON totals.student_id = r.id AND totals.subject_name = s.subject_name
+    WHERE NOT EXISTS (
+        SELECT 1 FROM school_student_subjects ex
+        WHERE ex.school_id = ${schoolId} AND ex.student_id = r.id
+      )
+      OR EXISTS (
+        SELECT 1 FROM school_student_subjects ex
+        WHERE ex.school_id = ${schoolId} AND ex.student_id = r.id
+          AND ex.subject_name = s.subject_name
+      )
     ORDER BY s.subject_name, r.last_name, r.first_name, r.admission_number
   `;
   return applyGradingSettingsToRows(rows.map((row) => ({
@@ -2335,6 +2364,15 @@ export async function publishSchoolResultSheet(schoolId, classId, term, publishe
       CROSS JOIN subjects s
       LEFT JOIN approved_totals totals
         ON totals.student_id = r.id AND totals.subject_name = s.subject_name
+      WHERE NOT EXISTS (
+          SELECT 1 FROM school_student_subjects ex
+          WHERE ex.school_id = ${schoolId} AND ex.student_id = r.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM school_student_subjects ex
+          WHERE ex.school_id = ${schoolId} AND ex.student_id = r.id
+            AND ex.subject_name = s.subject_name
+        )
     ),
     student_totals AS MATERIALIZED (
       SELECT student_id,
@@ -3347,6 +3385,17 @@ export async function createSchoolAssessment(schoolId, creatorUserId, assessment
       WHERE st.school_id = ${schoolId}
         AND st.class_id = ${assessment.classId}
         AND st.is_active
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM school_student_subjects ex
+            WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+          )
+          OR EXISTS (
+            SELECT 1 FROM school_student_subjects ex
+            WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+              AND ex.subject_name = ${assessment.subject}
+          )
+        )
         AND EXISTS (
           SELECT 1 FROM school_assessments a
           WHERE a.school_id = ${schoolId} AND a.id = ${assessmentId}
@@ -3603,15 +3652,20 @@ export async function deleteSchoolClass(schoolId, classId) {
   return false;
 }
 
-export async function listSchoolStudents(schoolId, { classId, search, limit, offset }) {
+export async function listSchoolStudents(schoolId, { classId, subject, search, limit, offset }) {
   const sql = await getReadyDatabase();
   return sql`
     SELECT st.id, st.admission_number AS "admissionNumber",
            st.first_name AS "firstName", st.last_name AS "lastName",
-           st.photo_data AS "photoData",
+           st.photo_data AS "photoData", st.stream,
            st.guardian_email AS "guardianEmail", st.guardian_phone AS "guardianPhone",
            st.is_active AS "isActive", st.class_id AS "classId",
            (st.user_id IS NOT NULL) AS "isPortalLinked",
+           COALESCE((
+             SELECT jsonb_agg(enrolled.subject_name ORDER BY enrolled.subject_name)
+             FROM school_student_subjects enrolled
+             WHERE enrolled.school_id = st.school_id AND enrolled.student_id = st.id
+           ), '[]'::jsonb) AS subjects,
            EXISTS (
              SELECT 1 FROM school_parent_students ps
              WHERE ps.school_id = st.school_id AND ps.student_id = st.id
@@ -3633,6 +3687,18 @@ export async function listSchoolStudents(schoolId, { classId, search, limit, off
     WHERE st.school_id = ${schoolId}
       AND (${classId}::uuid IS NULL OR st.class_id = ${classId})
       AND (
+        ${subject}::text IS NULL
+        OR NOT EXISTS (
+          SELECT 1 FROM school_student_subjects ex
+          WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+        )
+        OR EXISTS (
+          SELECT 1 FROM school_student_subjects ex
+          WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+            AND ex.subject_name = ${subject}
+        )
+      )
+      AND (
         ${search}::text IS NULL
         OR st.admission_number ILIKE ${search}
         OR st.first_name ILIKE ${search}
@@ -3643,13 +3709,25 @@ export async function listSchoolStudents(schoolId, { classId, search, limit, off
   `;
 }
 
-export async function countSchoolStudents(schoolId, { classId, search }) {
+export async function countSchoolStudents(schoolId, { classId, subject, search }) {
   const sql = await getReadyDatabase();
   const [result] = await sql`
       SELECT COUNT(*)::int AS total
       FROM school_students st
       WHERE st.school_id = ${schoolId}
         AND (${classId}::uuid IS NULL OR st.class_id = ${classId})
+        AND (
+          ${subject}::text IS NULL
+          OR NOT EXISTS (
+            SELECT 1 FROM school_student_subjects ex
+            WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+          )
+          OR EXISTS (
+            SELECT 1 FROM school_student_subjects ex
+            WHERE ex.school_id = st.school_id AND ex.student_id = st.id
+              AND ex.subject_name = ${subject}
+          )
+        )
         AND (
           ${search}::text IS NULL
           OR st.admission_number ILIKE ${search}
@@ -3658,6 +3736,92 @@ export async function countSchoolStudents(schoolId, { classId, search }) {
         )
   `;
   return result.total;
+}
+
+// Keeps a student's senior-secondary subject enrolment in sync. Passing a null
+// `subjects` value leaves enrolment untouched; an empty array clears it, which
+// means "takes every subject offered by the class". Only senior-secondary
+// (streamed) students ever hold explicit enrolment rows.
+async function syncStudentSubjects(sql, schoolId, studentId, subjects, stream) {
+  const [student] = await sql`
+    SELECT st.class_id AS "classId", c.grade
+    FROM school_students st
+    JOIN school_classes c ON c.school_id = st.school_id AND c.id = st.class_id
+    WHERE st.school_id = ${schoolId} AND st.id = ${studentId}
+  `;
+  if (!student) return;
+  const streamed = isSeniorSecondaryGrade(student.grade);
+  if (stream !== undefined) {
+    await sql`
+      UPDATE school_students SET stream = ${streamed ? (stream || null) : null}
+      WHERE school_id = ${schoolId} AND id = ${studentId}
+    `;
+  }
+  if (subjects === null) return;
+  await sql`
+    DELETE FROM school_student_subjects
+    WHERE school_id = ${schoolId} AND student_id = ${studentId}
+  `;
+  if (!streamed || !subjects.length) return;
+  const records = subjects.map((subject) => ({ subject_name: subject }));
+  await sql`
+    INSERT INTO school_student_subjects (school_id, student_id, subject_name)
+    SELECT ${schoolId}, ${studentId}, item.subject_name
+    FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb) AS item(subject_name text)
+    WHERE EXISTS (
+      SELECT 1
+      FROM school_class_subjects cs
+      WHERE cs.class_id = ${student.classId} AND cs.subject_name = item.subject_name
+    )
+    ON CONFLICT (school_id, student_id, subject_name) DO NOTHING
+  `;
+}
+
+export async function listClassSubjectEnrolment(schoolId, classId) {
+  const sql = await getReadyDatabase();
+  const [schoolClass] = await sql`
+    SELECT c.id, c.grade, c.section, c.academic_year AS "academicYear",
+           COALESCE((
+             SELECT jsonb_agg(cs.subject_name ORDER BY cs.subject_name)
+             FROM school_class_subjects cs WHERE cs.class_id = c.id
+           ), '[]'::jsonb) AS subjects
+    FROM school_classes c
+    WHERE c.school_id = ${schoolId} AND c.id = ${classId}
+  `;
+  if (!schoolClass) return null;
+  const students = await sql`
+    SELECT st.id, st.admission_number AS "admissionNumber",
+           st.first_name AS "firstName", st.last_name AS "lastName",
+           st.stream, st.is_active AS "isActive",
+           COALESCE((
+             SELECT jsonb_agg(ss.subject_name ORDER BY ss.subject_name)
+             FROM school_student_subjects ss
+             WHERE ss.school_id = st.school_id AND ss.student_id = st.id
+           ), '[]'::jsonb) AS subjects
+    FROM school_students st
+    WHERE st.school_id = ${schoolId} AND st.class_id = ${classId}
+    ORDER BY st.is_active DESC, st.last_name, st.first_name
+  `;
+  return { schoolClass, students };
+}
+
+export async function saveClassSubjectEnrolment(schoolId, classId, entries) {
+  const sql = await getReadyDatabase();
+  const [schoolClass] = await sql`
+    SELECT id FROM school_classes WHERE school_id = ${schoolId} AND id = ${classId}
+  `;
+  if (!schoolClass) return null;
+  const members = await sql`
+    SELECT id FROM school_students WHERE school_id = ${schoolId} AND class_id = ${classId}
+  `;
+  const memberIds = new Set(members.map((row) => row.id));
+  let savedCount = 0;
+  for (const entry of entries) {
+    if (!memberIds.has(entry.studentId)) continue;
+    await syncStudentSubjects(sql, schoolId, entry.studentId, entry.subjects, entry.stream);
+    savedCount += 1;
+  }
+  return { savedCount };
 }
 
 export async function createSchoolStudent(schoolId, student) {
@@ -3676,10 +3840,12 @@ export async function createSchoolStudent(schoolId, student) {
     WHERE c.school_id = ${schoolId} AND c.id = ${student.classId}
     RETURNING id, admission_number AS "admissionNumber", first_name AS "firstName",
               last_name AS "lastName", photo_data AS "photoData",
-              guardian_email AS "guardianEmail",
+              guardian_email AS "guardianEmail", stream,
               guardian_phone AS "guardianPhone", is_active AS "isActive", class_id AS "classId"
   `;
-  return created ?? null;
+  if (!created) return null;
+  await syncStudentSubjects(sql, schoolId, created.id, student.subjects ?? null, student.stream ?? null);
+  return created;
 }
 
 export async function importSchoolStudents(schoolId, classId, students) {
@@ -3799,7 +3965,9 @@ export async function updateSchoolStudent(schoolId, studentId, student) {
     )
     SELECT * FROM updated
   `;
-  return updated ?? null;
+  if (!updated) return null;
+  await syncStudentSubjects(sql, schoolId, studentId, student.subjects ?? null, student.stream ?? null);
+  return updated;
 }
 
 export async function setSchoolStudentActive(schoolId, studentId, isActive) {

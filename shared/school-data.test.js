@@ -4,6 +4,7 @@ import {
   normalizeClassInput,
   normalizeStudentInput,
   normalizeStudentImportInput,
+  normalizeSubjectEnrolmentInput,
   parseStudentCsv,
   normalizeAssessmentInput,
   normalizeAssessmentMarksInput,
@@ -53,6 +54,8 @@ test("normalizes admission details and optional guardian contacts", () => {
     classId: "123e4567-e89b-42d3-a456-426614174000",
     guardianEmail: "parent@example.com",
     guardianPhone: "+234 800 000 0000",
+    stream: null,
+    subjects: null,
   });
   assert.equal(normalizeStudentInput({
     firstName: "Ada",
@@ -128,6 +131,8 @@ test("normalizes a whole student import and rejects invalid or duplicate admissi
       classId,
       guardianEmail: null,
       guardianPhone: null,
+      stream: null,
+      subjects: null,
     }],
   });
   assert.equal(normalizeStudentImportInput({
@@ -137,6 +142,26 @@ test("normalizes a whole student import and rejects invalid or duplicate admissi
       { firstName: "Bea", lastName: "Two", admissionNumber: "ast/001" },
     ],
   }), null);
+});
+
+test("normalizes senior-secondary subject enrolment entries", () => {
+  const studentId = "123e4567-e89b-42d3-a456-426614174000";
+  assert.deepEqual(normalizeSubjectEnrolmentInput({
+    entries: [{ studentId, stream: "science", subjects: [" Biology ", "Chemistry"] }],
+  }), {
+    entries: [{ studentId, stream: "science", subjects: ["Biology", "Chemistry"] }],
+  });
+  assert.deepEqual(normalizeSubjectEnrolmentInput({
+    entries: [{ studentId }],
+  }), {
+    entries: [{ studentId, stream: null, subjects: [] }],
+  });
+  assert.equal(normalizeSubjectEnrolmentInput({
+    entries: [{ studentId, stream: "science", subjects: ["Biology", "Biology"] }],
+  }), null);
+  assert.equal(normalizeSubjectEnrolmentInput({ entries: [{ studentId, stream: "dropped" }] }), null);
+  assert.equal(normalizeSubjectEnrolmentInput({ entries: [{ studentId: "not-a-uuid" }] }), null);
+  assert.equal(normalizeSubjectEnrolmentInput({ entries: [] }), null);
 });
 
 test("validates the identifiers and subject for a teaching assignment", () => {
