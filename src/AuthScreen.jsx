@@ -84,7 +84,7 @@ function AuthIllustration() {
   );
 }
 
-export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onWatchVideo, onDemo, resetToken = "" }) {
+export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onDemo, resetToken = "" }) {
   const [recovery, setRecovery] = useState(resetToken ? "reset" : "");
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
@@ -311,11 +311,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
         {message && <p className="auth-message" role="status">{message}</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         <p className="privacy-note">Your school data is private to your authorized school account.</p>
-        {onWatchVideo && (
-          <button className="auth-text-button auth-video-button" type="button" onClick={onWatchVideo}>
-            <span aria-hidden="true">▶</span> Watch how Aster works
-          </button>
-        )}
       </section>
     </main>
   );

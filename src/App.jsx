@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import AuthScreen from "./AuthScreen.jsx";
 import AsterLogoMark from "./AsterLogo.jsx";
 import EducationBackground from "./EducationBackground.jsx";
-import ExplainerVideo from "./ExplainerVideo.jsx";
 import DemoMode from "./DemoMode.jsx";
 import { authClient } from "./auth.js";
 import {
@@ -400,7 +399,6 @@ function App() {
   const [school, setSchool] = useState(null);
   const [loadingSchool, setLoadingSchool] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
-  const [explainerOpen, setExplainerOpen] = useState(false);
   const [step, setStep] = useState(1);
   const [setupLevelCodes, setSetupLevelCodes] = useState([]);
   const [setupSelectedGrade, setSetupSelectedGrade] = useState("");
@@ -533,6 +531,7 @@ function App() {
   const [resultSheetError, setResultSheetError] = useState("");
   const [resultSheetClassId, setResultSheetClassId] = useState("");
   const [resultSheetTerm, setResultSheetTerm] = useState("Term 1");
+  const [reportPreviewStudentId, setReportPreviewStudentId] = useState("");
   const [studentResultData, setStudentResultData] = useState(null);
   const [selectedParentStudentId, setSelectedParentStudentId] = useState("");
   const [selectedStudentResultId, setSelectedStudentResultId] = useState("");
@@ -679,6 +678,7 @@ function App() {
     () => groupPublishedResultRowsByStudent(resultSheet?.rows),
     [resultSheet?.rows],
   );
+  const reportPreviewGroup = classReportGroups.find((group) => group.studentId === reportPreviewStudentId) || classReportGroups[0] || null;
   useEffect(() => {
     const handleDemoRouteChange = () => setDemoOpen(window.location.pathname === "/demo");
     window.addEventListener("popstate", handleDemoRouteChange);
@@ -2729,10 +2729,8 @@ function App() {
           onTeacherAuthenticated={restoreTeacherSession}
           onLoginTeacher={loginTeacher}
           onDemo={openDemo}
-          onWatchVideo={() => setExplainerOpen(true)}
           resetToken={resetToken}
         />
-        <ExplainerVideo open={explainerOpen} onClose={() => setExplainerOpen(false)} />
       </>
     );
   }
@@ -2770,7 +2768,7 @@ function App() {
           </nav>
         </>}
         <div className="sidebar-bottom">
-          <div className="help-card"><span className="help-spark">✳</span><strong>A little help goes a long way.</strong><span>Visit the Aster help desk</span><button type="button" onClick={() => setToast("Aster Help Desk — support@aster.school")}>Get help ↗</button><button className="help-video" type="button" onClick={() => setExplainerOpen(true)}><span aria-hidden="true">▶</span> Watch how Aster works</button></div>
+          <div className="help-card"><span className="help-spark">✳</span><strong>A little help goes a long way.</strong><span>Visit the Aster help desk</span><button type="button" onClick={() => setToast("Aster Help Desk — support@aster.school")}>Get help ↗</button></div>
           <div className="user-profile"><span className="user-avatar">{userInitials}</span><span className="user-copy"><strong>{userName}</strong><small className="user-email">{verifiedEmail}</small><small>{accountRoleLabel}</small></span></div>
         </div>
       </aside>
@@ -2780,7 +2778,6 @@ function App() {
           <button className="mobile-menu" type="button" aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"} aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}><span aria-hidden="true">{sidebarOpen ? "×" : "☰"}</span></button>
           <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{page}</strong></div>
           <div className="topbar-actions">
-            <button className="topbar-video" type="button" onClick={() => setExplainerOpen(true)}><span aria-hidden="true">▶</span> How it works</button>
             <span className="role-select" aria-label={school ? "Your school role" : "Account status"}>{accountRoleLabel}</span>
             {role === "student"
               ? <div className="notification-menu-wrap">
@@ -3234,7 +3231,7 @@ function App() {
             <section className="panel result-sheet-panel">
               <div className="panel-heading result-sheet-heading">
                 <div><h2>Term result sheet</h2><p>Only administrator-approved assessments are included. Letter grades and class positions follow this school’s saved grading rules.</p></div>
-                <div className="result-sheet-actions">{role === "admin" && <>{resultSheet?.published && <button className="button button-secondary button-small" type="button" onClick={printClassReportCards} disabled={printingClassReports || !classReportGroups.length || schoolLogoLoading}>Print report cards</button>}<button className="button button-primary button-small" type="button" onClick={publishResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.some((row) => row.percentage != null) || Boolean(resultSheet?.published)}>{resultSheet?.published ? "Published" : "Publish results"}</button></>}<button className="button button-secondary button-small" type="button" onClick={printResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.length || schoolLogoLoading}>Print</button><button className="button button-secondary button-small" type="button" onClick={exportResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.length}>Export CSV</button></div>
+                <div className="result-sheet-actions">{role === "admin" && <>{resultSheet?.published && <button className="button button-secondary button-small" type="button" onClick={printClassReportCards} disabled={printingClassReports || !classReportGroups.length || schoolLogoLoading}>Print report cards</button>}<button className="button button-primary button-small" type="button" onClick={publishResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.some((row) => row.percentage != null) || Boolean(resultSheet?.published)}>{resultSheet?.published ? "Published" : "Publish results"}</button><button className="button button-secondary button-small" type="button" onClick={printResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.length || schoolLogoLoading}>Print</button><button className="button button-secondary button-small" type="button" onClick={exportResultSheet} disabled={loadingResultSheet || !resultSheet?.rows.length}>Export CSV</button></>}</div>
               </div>
               {schoolLogoError && <p className="form-error" role="alert">{schoolLogoError}</p>}
               {resultSheet?.schoolClass && <div className="result-sheet-print-heading"><div className="result-sheet-print-brand">{schoolLogoForCurrentSchool && <img src={schoolLogoForCurrentSchool} alt={`${school.name} logo`} />}<strong>{school.name}</strong></div><span>School ref: {school.id}</span><span>{resultSheet.schoolClass.grade} {resultSheet.schoolClass.section} · {resultSheet.schoolClass.academicYear} · {resultSheet.term}</span><small>{resultSheet.published ? `Published result snapshot · ${new Date(resultSheet.published.publishedAt).toLocaleDateString("en-NG")}` : "Calculated from administrator-approved assessments only"}</small></div>}
@@ -3246,6 +3243,7 @@ function App() {
               {resultSheet?.published
                 ? <p className="result-publication-note">Published {new Date(resultSheet.published.publishedAt).toLocaleString("en-NG")} by {resultSheet.published.publishedBy || "a school administrator"}. Grades and positions are frozen with this snapshot and released to each linked student account.</p>
                 : <p className="result-calculation-note">Percentage = total points earned across approved assessments ÷ total possible points × 100. Letter grades use this school’s bands. Class positions follow its tie and completeness rules; positions may change until publication.</p>}
+              {role === "teacher" && <p className="field-hint">Form teachers preview results here. Printing and exporting are handled by school administrators.</p>}
               {resultSheetError && <p className="form-error" role="alert">{resultSheetError}</p>}
               {loadingResultSheet ? <LoadingMessage>Calculating the result sheet…</LoadingMessage>
                 : !resultSheetClassId ? loadingClasses ? <LoadingMessage>Loading classes…</LoadingMessage> : <p className="empty-search">Create a class and assign a teacher to its subjects to view a result sheet.</p>
@@ -3274,6 +3272,14 @@ function App() {
                 </div>)}
               </div>}
             </section>
+
+            {role === "teacher" && resultSheet?.published && reportPreviewGroup && <section className="panel report-preview-panel">
+              <div className="panel-heading"><div><h2>Report card preview</h2><p>Preview each student’s published report card. Report cards can be printed by school administrators.</p></div></div>
+              <div className="result-sheet-filters">
+                <label><span>Student</span><select className="text-input" value={reportPreviewGroup.studentId} onChange={(event) => setReportPreviewStudentId(event.target.value)}>{classReportGroups.map((group) => <option key={group.studentId} value={group.studentId}>{group.rows[0].firstName} {group.rows[0].lastName} · {group.rows[0].admissionNumber}</option>)}</select></label>
+              </div>
+              <StudentReportCard school={school} result={{ ...resultSheet.schoolClass, term: resultSheet.term, publishedAt: resultSheet.published.publishedAt }} rows={reportPreviewGroup.rows} signatures={resultSheet.reportSignatures} logoData={schoolLogoForCurrentSchool} />
+            </section>}
 
             {role === "admin" && <section className="panel assessment-form-panel">
               <div className="panel-heading"><div><h2>Create an assessment</h2><p>Assessments can be created for subjects with an assigned teacher.</p></div></div>
@@ -3735,7 +3741,6 @@ function App() {
         </section>
       </div>}
       {toast && <div className="toast show" role="status">{toast}</div>}
-      <ExplainerVideo open={explainerOpen} onClose={() => setExplainerOpen(false)} />
     </div>
   );
 }
