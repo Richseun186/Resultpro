@@ -7,9 +7,14 @@ test("creates a complete fictional school preview with roles and report results"
   const demo = createDemoData(() => 0.42);
 
   assert.equal(demo.school.name.endsWith(demo.school.location), true);
+  assert.equal(demo.school.grade, "JSS 1");
   assert.ok(demo.people.admin);
   assert.ok(demo.people.formTeacher);
   assert.ok(demo.people.subjectTeacher);
+  assert.equal(demo.assessment.subject, demo.subjectTeacherSubject);
+  assert.equal(demo.assessment.term, "Term 1");
+  assert.ok(demo.assessment.maxScore > 0);
+  assert.ok(demo.subjects.includes(demo.assessment.subject));
   assert.equal(demo.students.length, 10);
   assert.equal(demo.people.student, demo.reportStudent.name);
   assert.equal(new Set([

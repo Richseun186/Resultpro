@@ -2808,6 +2808,30 @@ tbody tr:last-child td { border-bottom: 0; }
   overflow-wrap: anywhere;
 }
 .demo-report-disclaimer { margin-top: 15px; color: #94a3b8; font-size: 7px; text-align: center; }
+
+/* Result workflow: subject-teacher entry through to the published report. */
+.demo-workflow-panel { display: grid; gap: 14px; margin-bottom: 16px; }
+.demo-workflow-panel > .demo-panel-heading { align-items: center; }
+.demo-workflow-steps { display: flex; flex-wrap: wrap; gap: 7px 20px; }
+.demo-workflow-steps > span { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 8px; font-weight: 700; letter-spacing: .4px; }
+.demo-workflow-steps > span > i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.demo-workflow-steps > span.done { color: var(--accent-ink); }
+.demo-workflow-steps > span.done > i { background: var(--accent-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
+.demo-workflow-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.demo-workflow-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.demo-review-note { display: grid; gap: 6px; width: 100%; }
+.demo-review-note > span { color: var(--ink-soft); font-size: 8px; font-weight: 700; }
+.demo-review-note > span small { color: var(--muted); font-weight: 500; }
+.demo-review-note textarea { width: 100%; min-height: 58px; }
+.demo-stage-hint { color: var(--muted); font-size: 9px; line-height: 1.6; }
+.demo-stage-note { padding: 9px 11px; border-radius: var(--r-sm); background: var(--accent-softer); color: var(--accent-ink); font-size: 9px; line-height: 1.6; }
+.demo-marks-table { width: 100%; min-width: 520px; border-collapse: collapse; text-align: left; white-space: nowrap; }
+.demo-marks-table th { padding: 9px 8px; border-bottom: 1px solid var(--line); color: var(--muted-2); font-size: 7px; font-weight: 700; letter-spacing: .5px; }
+.demo-marks-table td { padding: 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 9px; }
+.demo-marks-table td:first-child { color: var(--ink); font-weight: 600; }
+.demo-marks-table td > b { color: var(--accent-strong); font-size: 9px; }
+.demo-marks-table .assessment-score-input { width: 96px; height: 30px; }
+.demo-workflow-hint { color: var(--muted-2); font-size: 8px; line-height: 1.6; }
 .demo-register-panel > .demo-panel-heading { align-items: center; margin-bottom: 15px; }
 .demo-register-table { min-width: 650px; }
 .demo-register-table th { background: #fbfdfd; }

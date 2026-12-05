@@ -11,8 +11,9 @@ const schoolNames = [
 const schoolLocations = ["Lagos", "Abuja", "Ibadan", "Enugu", "Port Harcourt", "Kano"];
 const firstNames = ["Amara", "Tomi", "Zara", "Chidi", "Dara", "Kelechi", "Nneka", "Tobi", "Sade", "Ife", "Mariam", "Emeka", "Lola", "Femi", "Ada", "Yusuf", "Chinwe", "Bolu"];
 const lastNames = ["Okafor", "Adeyemi", "Bello", "Nwosu", "Eze", "Balogun", "Ibrahim", "Obi", "Adebayo", "Danladi", "Mensah", "Olawale", "Udo", "Garba", "Ojo", "Abiola"];
-const subjects = ["Mathematics", "English Language", "Basic Science", "Social Studies", "Computer Studies", "Agricultural Science", "Civic Education"];
-const classGrades = ["Primary 5", "JSS 1", "JSS 2", "JSS 3", "SS 1"];
+// The demo always previews a JSS 1 class; subjects come from the junior secondary curriculum.
+const demoGrade = "JSS 1";
+const subjects = ["English Studies", "Mathematics", "Basic Science", "Basic Technology", "Business Studies", "Social Studies", "Civic Education", "Agricultural Science", "Computer Studies"];
 const classSections = ["Gold", "Emerald", "Ruby", "Blue"];
 
 function pick(items, random) {
@@ -30,7 +31,6 @@ function shuffle(items, random) {
 
 export function createDemoData(random = Math.random) {
   const selectedSubjects = shuffle(subjects, random).slice(0, 5);
-  const grade = pick(classGrades, random);
   const section = pick(classSections, random);
   const locations = shuffle(schoolLocations, random);
   const schoolLocation = locations[0];
@@ -55,12 +55,13 @@ export function createDemoData(random = Math.random) {
     };
   });
   const reportStudent = students[Math.floor(random() * students.length)];
+  const subjectTeacherSubject = selectedSubjects[0];
 
   return {
     school: {
       name: `${pick(schoolNames, random)} ${schoolLocation}`,
       location: schoolLocation,
-      grade,
+      grade: demoGrade,
       section,
       academicYear: `${new Date().getFullYear()}/${new Date().getFullYear() + 1}`,
     },
@@ -70,7 +71,14 @@ export function createDemoData(random = Math.random) {
       subjectTeacher: nextPersonName(),
       student: reportStudent.name,
     },
-    subjectTeacherSubject: selectedSubjects[0],
+    assessment: {
+      id: "demo-assessment-1",
+      title: "First term test",
+      subject: subjectTeacherSubject,
+      term: "Term 1",
+      maxScore: 20,
+    },
+    subjectTeacherSubject,
     subjects: selectedSubjects,
     students,
     reportStudent,
