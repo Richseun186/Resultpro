@@ -418,7 +418,7 @@ function App() {
     }
     return next;
   });
-  const [sessionLoading, setSessionLoading] = useState(true);
+  const sessionRestoreCancelled = useRef(false);
   const [authNotice, setAuthNotice] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("error") === "INVALID_TOKEN"
@@ -895,7 +895,7 @@ function App() {
         });
         const payload = await response.json();
         if (response.ok && payload?.user?.id && payload?.user?.email) {
-          if (active) {
+          if (active && !sessionRestoreCancelled.current) {
             setSession({
               token: teacherSession.token,
               user: { ...payload.user, emailVerified: true },
@@ -914,7 +914,7 @@ function App() {
       }
       const result = await authClient.getSession();
       if (result.error) throw new Error(result.error.message || "Could not restore your session.");
-      if (active) setSession(result.data?.session || null);
+      if (active && !sessionRestoreCancelled.current) setSession(result.data?.session || null);
     }
 
     const timeoutRequest = new Promise((_, reject) => {
@@ -925,11 +925,12 @@ function App() {
     });
     Promise.race([Promise.resolve().then(restoreSavedSession), timeoutRequest])
       .catch((sessionError) => {
-        if (active) setAuthNotice(sessionError.message || "Could not restore your session.");
+        if (active && !sessionRestoreCancelled.current) {
+          setAuthNotice(sessionError.message || "Could not restore your session.");
+        }
       })
       .finally(() => {
         window.clearTimeout(timeoutId);
-        if (active) setSessionLoading(false);
       });
     return () => {
       active = false;
@@ -2704,6 +2705,7 @@ function App() {
     if (typeof token !== "string" || !token.startsWith("staff_") || !user?.id || !user?.email) {
       throw new Error("The teacher session could not be restored.");
     }
+    sessionRestoreCancelled.current = true;
     const teacherSession = { token, user: { ...user, emailVerified: true } };
     saveTeacherSession(teacherSession);
     setAuthNotice("");
@@ -2714,6 +2716,7 @@ function App() {
   }
 
   async function restoreSession({ signInData = null, newAccount = false } = {}) {
+    sessionRestoreCancelled.current = true;
     const result = await authClient.getSession();
     if (result.error) throw new Error(result.error.message || "Could not load your account.");
     let session = result.data?.session || null;
@@ -2897,9 +2900,6 @@ function App() {
   const userName = session?.user?.name || session?.user?.email?.split("@")[0] || "School administrator";
   const userInitials = userName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
-  if (sessionLoading) {
-    return <PortalLoadingScreen title="Welcome back" message="Restoring your secure session" detail="Your school workspace will be ready in a moment." />;
-  }
   if (!session?.user || session.user.emailVerified !== true) {
     return (
       <>
