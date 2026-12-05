@@ -3352,7 +3352,16 @@ function App() {
                 <div className="table-scroll"><table className="assessment-marks-table"><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>MARK / {assessmentDetail.assessment.maxScore}</th></tr></thead><tbody>{assessmentDetail.students.map((student, index) => {
                   const mark = assessmentMarks[index];
                   const editable = role === "teacher" && ["draft", "returned"].includes(assessmentDetail.assessment.status);
-                  return <tr key={student.id}><td>{student.firstName} {student.lastName}</td><td>{student.admissionNumber}</td><td>{editable ? <input className="text-input assessment-score-input" type="number" min="0" max={assessmentDetail.assessment.maxScore} step="0.01" value={mark?.score ?? ""} aria-label={`Mark for ${student.firstName} ${student.lastName}`} onChange={(event) => setAssessmentMarks((previous) => previous.map((item) => item.studentId === student.id ? { ...item, score: event.target.value } : item))} /> : student.score == null ? "—" : `${student.score} / ${assessmentDetail.assessment.maxScore}`}</td></tr>;
+                  return <tr key={student.id}><td>{student.firstName} {student.lastName}</td><td>{student.admissionNumber}</td><td>{editable ? <input className="text-input assessment-score-input" type="number" min="0" max={assessmentDetail.assessment.maxScore} step="0.01" value={mark?.score ?? ""} aria-label={`Mark for ${student.firstName} ${student.lastName}`} onFocus={(event) => event.target.select()} onChange={(event) => {
+                    const max = assessmentDetail.assessment.maxScore;
+                    let next = event.target.value;
+                    if (next !== "" && Number.isFinite(Number(next))) {
+                      const numeric = Number(next);
+                      if (numeric > max) next = String(max);
+                      else if (numeric < 0) next = "0";
+                    }
+                    setAssessmentMarks((previous) => previous.map((item) => item.studentId === student.id ? { ...item, score: next } : item));
+                  }} /> : student.score == null ? "—" : `${student.score} / ${assessmentDetail.assessment.maxScore}`}</td></tr>;
                 })}</tbody></table>
                   {assessmentDetail.students.length === 0 && <p className="empty-search">This class has no active students to mark.</p>}
                 </div>
