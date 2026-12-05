@@ -1314,6 +1314,20 @@ app.get("/api/school/students", requireAuth, async (request, response) => {
     if (!["admin", "teacher"].includes(membershipRole)) {
       return response.status(403).json({ error: "Only school staff can view the student register." });
     }
+    if (membershipRole === "teacher") {
+      const [formMasterClasses, assignments] = await Promise.all([
+        listSchoolFormMasterClasses(schoolId, request.auth.userId),
+        listTeachingAssignments(schoolId, request.auth.userId),
+      ]);
+      const allowedClassIds = new Set([
+        ...formMasterClasses.map((item) => item.classId),
+        ...assignments.map((item) => item.classId),
+      ]);
+      if (!classId) return response.json({ students: [], total: 0, page, pageSize: 100 });
+      if (!allowedClassIds.has(classId)) {
+        return response.status(403).json({ error: "That class is not assigned to you." });
+      }
+    }
     const filters = { classId, search: search ? `%${search}%` : null };
     const [students, total] = await Promise.all([
       listSchoolStudents(schoolId, { ...filters, limit: 100, offset: (page - 1) * 100 }),

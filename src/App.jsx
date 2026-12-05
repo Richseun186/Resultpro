@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import AuthScreen from "./AuthScreen.jsx";
 import AsterLogoMark from "./AsterLogo.jsx";
 import EducationBackground from "./EducationBackground.jsx";
-import DemoMode from "./DemoMode.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
 import { authClient } from "./auth.js";
 import {
@@ -398,7 +397,6 @@ const readInitialTheme = () => {
 
 function App() {
   const [session, setSession] = useState(null);
-  const [demoOpen, setDemoOpen] = useState(() => window.location.pathname === "/demo");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState(readInitialTheme);
   useEffect(() => {
@@ -499,6 +497,7 @@ function App() {
   const [studentError, setStudentError] = useState("");
   const [studentSearch, setStudentSearch] = useState("");
   const [studentClassFilter, setStudentClassFilter] = useState("");
+  const [studentSubjectScope, setStudentSubjectScope] = useState("");
   const [studentPage, setStudentPage] = useState(1);
   const [studentTotal, setStudentTotal] = useState(0);
   const [studentRefresh, setStudentRefresh] = useState(0);
@@ -709,11 +708,6 @@ function App() {
     [resultSheet?.rows],
   );
   const reportPreviewGroup = classReportGroups.find((group) => group.studentId === reportPreviewStudentId) || classReportGroups[0] || null;
-  useEffect(() => {
-    const handleDemoRouteChange = () => setDemoOpen(window.location.pathname === "/demo");
-    window.addEventListener("popstate", handleDemoRouteChange);
-    return () => window.removeEventListener("popstate", handleDemoRouteChange);
-  }, []);
   const teacherPerformanceTrends = useMemo(() => {
     if (role !== "teacher") return [];
     const groups = new Map();
@@ -788,6 +782,35 @@ function App() {
     () => schoolClasses.filter((item) => teachingAssignments.some((assignment) => assignment.classId === item.id)),
     [schoolClasses, teachingAssignments],
   );
+  const teacherRegisterScopes = useMemo(() => {
+    const scopes = signatureFormMasterClasses.map((item) => ({
+      key: `form-${item.classId}`,
+      classId: item.classId,
+      grade: item.grade,
+      section: item.section,
+      academicYear: item.academicYear,
+      subject: "",
+      label: "Form class",
+    }));
+    teachingAssignments.forEach((item) => {
+      scopes.push({
+        key: `subject-${item.id}`,
+        classId: item.classId,
+        grade: item.grade,
+        section: item.section,
+        academicYear: item.academicYear,
+        subject: item.subject,
+        label: item.subject,
+      });
+    });
+    const seen = new Set();
+    return scopes.filter((scope) => {
+      const id = `${scope.classId}::${scope.subject}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }, [signatureFormMasterClasses, teachingAssignments]);
   const assessmentSubjects = useMemo(
     () => teachingAssignments.filter((assignment) => assignment.classId === assessmentForm.classId).map((assignment) => assignment.subject),
     [assessmentForm.classId, teachingAssignments],
@@ -1330,6 +1353,7 @@ function App() {
     let active = true;
     const shouldLoadAssignments = (page === "teachers" && role === "admin")
       || (page === "classes" && role === "teacher")
+      || (page === "students" && role === "teacher")
       || (page === "results" && !["student", "parent"].includes(role));
     if (!school?.id || !shouldLoadAssignments) {
       setTeacherRoster([]);
@@ -1386,7 +1410,8 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    if (!school?.id || page !== "results" || !["admin", "teacher"].includes(role)) {
+    const needsSignature = page === "results" || (role === "teacher" && ["classes", "students"].includes(page));
+    if (!school?.id || !needsSignature || !["admin", "teacher"].includes(role)) {
       setMySignature(null);
       setSignatureCanUpload(false);
       setSignatureRole("");
@@ -1492,8 +1517,11 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    if (!school?.id || page !== "students" || role !== "admin") {
+    const canViewRegister = role === "admin" || role === "teacher";
+    const awaitingClass = role === "teacher" && !studentClassFilter;
+    if (!school?.id || page !== "students" || !canViewRegister || awaitingClass) {
       setStudentRows([]);
+      setStudentTotal(0);
       setLoadingStudents(false);
       return () => { active = false; };
     }
@@ -1572,6 +1600,14 @@ function App() {
   function showSetup() {
     resetSchoolSetup();
     setModalOpen(true);
+  }
+
+  function openTeacherRegister(scope) {
+    setStudentClassFilter(scope.classId);
+    setStudentSubjectScope(scope.subject || "");
+    setStudentSearch("");
+    setStudentPage(1);
+    setPage("students");
   }
 
   async function createSchool(event) {
@@ -2727,22 +2763,9 @@ function App() {
     setStep(3);
   }
 
-  function openDemo() {
-    window.history.pushState(null, "", "/demo");
-    setDemoOpen(true);
-  }
-
-  function closeDemo() {
-    window.history.replaceState(null, "", "/");
-    setDemoOpen(false);
-  }
-
   const userName = session?.user?.name || session?.user?.email?.split("@")[0] || "School administrator";
   const userInitials = userName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
-  if (demoOpen) {
-    return <DemoMode onExit={() => closeDemo()} onSignIn={() => closeDemo()} theme={theme} onToggleTheme={toggleTheme} />;
-  }
   if (sessionLoading) {
     return <PortalLoadingScreen title="Welcome back" message="Restoring your secure session" detail="Your school workspace will be ready in a moment." />;
   }
@@ -2758,7 +2781,6 @@ function App() {
           onAuthenticated={restoreSession}
           onTeacherAuthenticated={restoreTeacherSession}
           onLoginTeacher={loginTeacher}
-          onDemo={openDemo}
           resetToken={resetToken}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -3458,14 +3480,14 @@ function App() {
 
           {page === "classes" && role === "teacher" && <section className="teacher-workspace">
             <section className="panel teacher-assignment-panel">
-              <div className="panel-heading"><div><h2>Your teaching assignments</h2><p>These are the classes and subjects assigned to your teacher account.</p></div></div>
+              <div className="panel-heading"><div><h2>Your classes &amp; subjects</h2><p>Select a class you form, or a subject you teach, to open its student register.</p></div></div>
               {assignmentError && <p className="form-error" role="alert">{assignmentError}</p>}
-              {loadingAssignments ? <LoadingMessage>Loading your assignments…</LoadingMessage> : teachingAssignments.length === 0 ? <p className="empty-search">No classes or subjects are assigned to you yet. Ask your school administrator to assign them.</p> : <div className="class-list teacher-assignment-cards">{teachingAssignments.map((assignment) => <article className="class-card tilt-3d" key={assignment.id}><div className="class-card-top"><span className="class-card-grade">{assignment.grade}</span><span className="class-year-pill">{assignment.academicYear}</span></div><h3>{assignment.section}</h3><p>{assignment.subject}</p></article>)}</div>}
+              {loadingAssignments || signatureLoading ? <LoadingMessage>Loading your classes…</LoadingMessage> : teacherRegisterScopes.length === 0 ? <p className="empty-search">No classes or subjects are assigned to you yet. Ask your school administrator to assign them.</p> : <div className="class-list teacher-assignment-cards">{teacherRegisterScopes.map((scope) => <button className="class-card tilt-3d" type="button" key={scope.key} onClick={() => openTeacherRegister(scope)}><div className="class-card-top"><span className="class-card-grade">{scope.grade}</span><span className="class-year-pill">{scope.academicYear}</span></div><h3>{scope.section}</h3><p>{scope.label}</p></button>)}</div>}
             </section>
           </section>}
 
           {page === "students" && (role === "admin" || role === "teacher") && <section className="student-workspace">
-            <section className="panel student-form-panel" id="studentForm">
+            {role === "admin" && <section className="panel student-form-panel" id="studentForm">
               <div className="panel-heading"><div><h2>{editingStudentId ? "Edit student record" : "Enrol a student"}</h2><p>Only collect the details your school needs to manage enrolment.</p></div></div>
               {loadingClasses ? <LoadingMessage>Loading classes…</LoadingMessage> : classError ? <p className="form-error" role="alert">{classError}</p> : schoolClasses.length === 0 ? <p className="empty-search">Create a class first. <button className="inline-action" type="button" onClick={() => setPage("classes")}>Go to Classes & subjects →</button></p> : <form className="student-create-form" onSubmit={saveStudent}>
                 <label><span>First name</span><input className="text-input" required maxLength={80} autoComplete="given-name" value={studentForm.firstName} onChange={(event) => setStudentForm((previous) => ({ ...previous, firstName: event.target.value }))} /></label>
@@ -3479,8 +3501,8 @@ function App() {
                 <div className="student-form-actions">{editingStudentId && <button className="button button-secondary" type="button" onClick={resetStudentForm}>Cancel edit</button>}<button className="button button-primary" type="submit" disabled={savingStudent}>{savingStudent ? "Saving…" : editingStudentId ? "Save changes" : "Enrol student"}</button></div>
               </form>}
               {studentError && <p className="form-error" role="alert">{studentError}</p>}
-            </section>
-            <section className="panel student-import-panel">
+            </section>}
+            {role === "admin" && <section className="panel student-import-panel">
               <div className="panel-heading">
                 <div><h2>Import students from CSV</h2><p>Enroll up to 200 students into one class at a time. Every row is checked before anything is saved.</p></div>
                 <button className="button button-secondary button-small" type="button" onClick={downloadStudentImportTemplate}>Download CSV template</button>
@@ -3508,18 +3530,22 @@ function App() {
                   <button className="button button-primary" type="button" onClick={importStudentsFromCsv} disabled={studentImporting || !studentImportClassId || !studentImportPreview.students.length || studentImportPreview.errors.length > 0}>{studentImporting ? "Importing…" : `Import ${studentImportPreview.students.length} students`}</button>
                 </div>
               </>}
-            </section>
+            </section>}
+            {role === "teacher" && <section className="panel teacher-register-picker">
+              <div className="panel-heading"><div><h2>Your classes &amp; subjects</h2><p>Select a class you form, or a subject you teach, to view only its students.</p></div></div>
+              {loadingAssignments || signatureLoading ? <LoadingMessage>Loading your classes…</LoadingMessage> : teacherRegisterScopes.length === 0 ? <p className="empty-search">No classes or subjects are assigned to you yet. Ask your school administrator to assign them.</p> : <div className="class-list teacher-assignment-cards">{teacherRegisterScopes.map((scope) => { const isActive = studentClassFilter === scope.classId && studentSubjectScope === (scope.subject || ""); return <button className={`class-card tilt-3d${isActive ? " is-active" : ""}`} type="button" key={scope.key} onClick={() => { setStudentClassFilter(scope.classId); setStudentSubjectScope(scope.subject || ""); setStudentSearch(""); setStudentPage(1); }}><div className="class-card-top"><span className="class-card-grade">{scope.grade}</span><span className="class-year-pill">{scope.academicYear}</span></div><h3>{scope.section}</h3><p>{scope.label}</p></button>; })}</div>}
+            </section>}
             <section className="panel results-panel student-register-panel">
               <div className="panel-heading results-heading"><div><h2>Student register</h2><p>{studentTotal} student record{studentTotal === 1 ? "" : "s"} matching your filters.</p></div>
                 <div className="student-filters"><label className="search-box"><span>⌕</span><input type="search" placeholder="Search name or admission no." aria-label="Search students" value={studentSearch} onChange={(event) => { setStudentSearch(event.target.value); setStudentPage(1); }} /></label>
-                  <select className="text-input" value={studentClassFilter} aria-label="Filter by class" onChange={(event) => { setStudentClassFilter(event.target.value); setStudentPage(1); }}><option value="">All classes</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section}</option>)}</select>
+                  {role === "admin" && <select className="text-input" value={studentClassFilter} aria-label="Filter by class" onChange={(event) => { setStudentClassFilter(event.target.value); setStudentPage(1); }}><option value="">All classes</option>{schoolClasses.map((schoolClass) => <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.grade} {schoolClass.section}</option>)}</select>}
                 </div>
               </div>
               <div className="table-scroll"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>CLASS</th><th>GUARDIAN CONTACT</th><th>STATUS</th><th>STUDENT PORTAL</th><th>PARENT PORTAL</th><th>ACTIONS</th></tr></thead><tbody>
-                {studentRows.map((student) => <tr key={student.id}><td><span className="person-name-cell">{student.photoData ? <img className="person-photo" src={student.photoData} alt="" loading="lazy" decoding="async" /> : <span className="person-photo-fallback">{student.firstName?.[0]?.toUpperCase() || "S"}</span>}<strong>{student.firstName} {student.lastName}</strong></span></td><td>{student.admissionNumber}</td><td>{student.grade} {student.section}</td><td>{student.guardianEmail || student.guardianPhone || "—"}</td><td><span className={`status-pill ${student.isActive ? "approved" : "draft"}`}><i />{student.isActive ? "Active" : "Archived"}</span></td><td>{student.isPortalLinked ? <span className="student-portal-linked" title={student.portalEmail || "Portal account linked"}>Linked{student.portalEmail ? ` · ${student.portalEmail}` : ""}</span> : <button className="quiet-action" type="button" onClick={() => registerStudentAccess(student)} disabled={linkingStudentId === student.id}>{linkingStudentId === student.id ? "Issuing…" : "Issue login"}</button>}</td><td>{student.isParentPortalLinked ? <span className="student-portal-linked">Linked</span> : role === "admin" ? <button className="quiet-action" type="button" onClick={() => registerParentAccess(student)} disabled={!student.isActive || linkingStudentId === student.id}>{linkingStudentId === student.id ? "Issuing…" : "Issue login"}</button> : "—"}</td><td>{role === "admin" ? <div className="student-row-actions"><button className="quiet-action" type="button" onClick={() => editStudent(student)}>Edit</button><button className="quiet-action" type="button" onClick={() => toggleStudentStatus(student)}>{student.isActive ? "Archive" : "Reactivate"}</button></div> : "—"}</td></tr>)}
+                {studentRows.map((student) => <tr key={student.id}><td><span className="person-name-cell">{student.photoData ? <img className="person-photo" src={student.photoData} alt="" loading="lazy" decoding="async" /> : <span className="person-photo-fallback">{student.firstName?.[0]?.toUpperCase() || "S"}</span>}<strong>{student.firstName} {student.lastName}</strong></span></td><td>{student.admissionNumber}</td><td>{student.grade} {student.section}</td><td>{student.guardianEmail || student.guardianPhone || "—"}</td><td><span className={`status-pill ${student.isActive ? "approved" : "draft"}`}><i />{student.isActive ? "Active" : "Archived"}</span></td><td>{student.isPortalLinked ? <span className="student-portal-linked" title={student.portalEmail || "Portal account linked"}>Linked{student.portalEmail ? ` · ${student.portalEmail}` : ""}</span> : role === "admin" ? <button className="quiet-action" type="button" onClick={() => registerStudentAccess(student)} disabled={linkingStudentId === student.id}>{linkingStudentId === student.id ? "Issuing…" : "Issue login"}</button> : "—"}</td><td>{student.isParentPortalLinked ? <span className="student-portal-linked">Linked</span> : role === "admin" ? <button className="quiet-action" type="button" onClick={() => registerParentAccess(student)} disabled={!student.isActive || linkingStudentId === student.id}>{linkingStudentId === student.id ? "Issuing…" : "Issue login"}</button> : "—"}</td><td>{role === "admin" ? <div className="student-row-actions"><button className="quiet-action" type="button" onClick={() => editStudent(student)}>Edit</button><button className="quiet-action" type="button" onClick={() => toggleStudentStatus(student)}>{student.isActive ? "Archive" : "Reactivate"}</button></div> : "—"}</td></tr>)}
               </tbody></table>
                 {loadingStudents && <LoadingMessage>Loading student records…</LoadingMessage>}
-                {!loadingStudents && studentRows.length === 0 && <div className="empty-search">No students found. Add your first student above or adjust the filters.</div>}
+                {!loadingStudents && studentRows.length === 0 && <div className="empty-search">{role === "teacher" && !studentClassFilter ? "Select a class you form, or a subject you teach, above to view its students." : role === "teacher" ? "No students found for this class." : "No students found. Add your first student above or adjust the filters."}</div>}
               </div>
               <div className="table-footer student-pagination"><span>Page {studentPage} of {Math.max(1, Math.ceil(studentTotal / 100))}</span><div><button className="button button-secondary button-small" type="button" disabled={studentPage <= 1 || loadingStudents} onClick={() => setStudentPage((previous) => previous - 1)}>Previous</button><button className="button button-secondary button-small" type="button" disabled={studentPage >= Math.ceil(studentTotal / 100) || loadingStudents} onClick={() => setStudentPage((previous) => previous + 1)}>Next</button></div></div>
             </section>

@@ -85,7 +85,7 @@ function AuthIllustration() {
   );
 }
 
-export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, onDemo, resetToken = "", theme = "light", onToggleTheme }) {
+export default function AuthScreen({ authClient, notice, initialEmail = "", verificationRequired = false, onAuthenticated, onTeacherAuthenticated, onLoginTeacher, resetToken = "", theme = "light", onToggleTheme }) {
   const [recovery, setRecovery] = useState(resetToken ? "reset" : "");
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
@@ -99,7 +99,6 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const showDemoEntry = Boolean(onDemo && !verifyingEmail && !recovery);
 
   async function submit(event) {
     event.preventDefault();
@@ -309,21 +308,10 @@ export default function AuthScreen({ authClient, notice, initialEmail = "", veri
             <button className="auth-text-button" type="button" onClick={() => { setRecovery("request"); setError(""); setMessage(""); }}>Forgot your password?</button>
           </form>
         )}
-        {showDemoEntry && <AuthDemoPrompt onDemo={onDemo} />}
         {message && <p className="auth-message" role="status">{message}</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         <p className="privacy-note">Your school data is private to your authorized school account.</p>
       </section>
     </main>
-  );
-}
-
-function AuthDemoPrompt({ onDemo }) {
-  return (
-    <div className="auth-demo-prompt">
-      <span>Want to see Aster in action first?</span>
-      <button type="button" onClick={onDemo}>Explore the interactive demo <span aria-hidden="true">→</span></button>
-      <small>No account needed. Demo records are fictional and read-only.</small>
-    </div>
   );
 }

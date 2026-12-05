@@ -2,10 +2,6 @@
 
 Aster is a single-school results system with a Vite frontend, Express API, Neon Postgres, and Neon Managed Auth. One deployment hosts one school; there is no multi-school or SaaS layer.
 
-## Interactive demo
-
-Visit `/demo` on the deployed frontend, or choose **Explore the interactive demo** on the sign-in screen, to preview a fictional school workspace without registering. The demo generates its school, staff, student roster, and sample results in the browser; it is read-only and does not save demo data or call school APIs. Visitors can switch between admin, form teacher, subject teacher, and student views, explore the student register, and preview a sample report card.
-
 ## Requirements
 
 - Node.js 22 or newer
@@ -102,7 +98,7 @@ The browser calls the Render API directly. The API allows the production fronten
 - `PUT /api/school/assessments/:assessmentId/marks` — save draft marks for rostered students (assigned teacher only)
 - `POST /api/school/assessments/:assessmentId/submit` — submit complete marks for administrator review (assigned teacher only)
 - `PATCH /api/school/assessments/:assessmentId/review` — approve submitted marks or return them with a note (school administrators only)
-- `GET /api/school/students` — search and page through the student register (school administrators only)
+- `GET /api/school/students` — search and page through the student register; administrators see the whole school, while teachers see only students in a class they form or a subject they teach
 - `POST /api/school/students` — enrol a student (school administrators only)
 - `POST /api/school/students/import` — atomically import 1–200 students into one school class (school administrators only; JSON body: `{ "classId": "<class UUID>", "students": [{ "firstName": "...", "lastName": "...", "admissionNumber": "...", "guardianEmail": "...", "guardianPhone": "..." }] }`)
 - `PUT /api/school/students/:studentId` — update a student record (school administrators only)
